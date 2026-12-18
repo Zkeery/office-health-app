@@ -13,7 +13,7 @@ export function WeekPlan() {
       {!isMember && (
         <div className="card soft-warn">
           <p>
-            <strong>免费版</strong>可查看近 3 天完整计划。开通会员解锁七日完整与动态调整。
+            <strong>免费版</strong>可查看从今天起 3 天的饮食焦点与运动安排。演示会员可查看 7 天。
           </p>
           <Link to="/membership" className="btn primary sm">
             查看会员

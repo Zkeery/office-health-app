@@ -2,22 +2,9 @@ import { StudioHeader } from '../components/StudioHeader'
 import { useNavigate } from 'react-router-dom'
 import { useApp } from '../store/AppContext'
 
-const FREE = [
-  '今日餐单与基础出餐',
-  '近 3 日七日计划',
-  '每日有限换餐',
-  '标准积分获取',
-  '碎片运动库',
-]
-
-const VIP = [
-  '七日完整滚动计划',
-  '饮食/运动动态调整',
-  '无限换餐 / 换整天',
-  '积分加倍（×2）',
-  '阶段奖励加速解锁',
-  '专属饮食焦点建议',
-]
+const common = ['今日餐单与基础出餐', '更换未确认餐次', '碎片运动库']
+const FREE = [...common, '从今天起 3 天的饮食焦点与运动安排', '标准积分获取']
+const VIP = [...common, '从今天起 7 天的饮食焦点与运动安排', '积分加倍（×2）']
 
 export function Membership() {
   const { isMember, setMember, showToast } = useApp()
@@ -30,7 +17,7 @@ export function Membership() {
       {isMember && (
         <div className="card ok-banner">
           <strong>你已是工位行动会员</strong>
-          <p className="muted sm">积分加倍、七日完整计划与无限换餐已生效</p>
+          <p className="muted sm">已开启双倍积分，可查看七天的饮食焦点与运动安排</p>
         </div>
       )}
 

@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
+import { adjustRatio, MAX_RATIO, MIN_RATIO, splitBudget, validRatios } from '../data/mealBudget'
 import { useApp } from '../store/AppContext'
 import { MealCard } from '../components/MealCard'
 import {
@@ -22,38 +23,20 @@ export function Meals() {
 function MealsForm() {
   const { profile, todayMeals, regenerateMeals, swapMeal, confirmMeal, showToast } = useApp()
   const [budget, setBudget] = useState(profile?.dailyBudget ?? 60)
-  const [ratios, setRatios] = useState(todayMeals?.rules?.ratios ?? { ...DEFAULT_RATIOS })
+  const [ratios, setRatios] = useState(() => {
+    const saved = todayMeals?.rules?.ratios
+    return saved && validRatios(saved) ? saved : DEFAULT_RATIOS
+  })
   const loading = false
   const note = profile?.dietaryNotes ?? ''
   const minimum = minimumMealBudget(note, todayMeals)
   const [generationError, setGenerationError] = useState('')
 
-  const split = useMemo(() => {
-    const b = Math.round((budget * ratios.breakfast) / 100)
-    const l = Math.round((budget * ratios.lunch) / 100)
-    const d = budget - b - l
-    return { breakfast: b, lunch: l, dinner: d }
-  }, [budget, ratios])
-
+  const split = splitBudget(budget, ratios)
   const ratioSum = ratios.breakfast + ratios.lunch + ratios.dinner
 
-  const adjustRatio = (key: MealSlot, val: number) => {
-    const next = { ...ratios, [key]: val }
-    const others = (['breakfast', 'lunch', 'dinner'] as MealSlot[]).filter((k) => k !== key)
-    const remain = 100 - val
-    const otherSum = ratios[others[0]] + ratios[others[1]]
-    if (otherSum <= 0) {
-      next[others[0]] = Math.floor(remain / 2)
-      next[others[1]] = remain - next[others[0]]
-    } else {
-      next[others[0]] = Math.round((ratios[others[0]] / otherSum) * remain)
-      next[others[1]] = remain - next[others[0]]
-    }
-    setRatios(next)
-  }
-
   const generate = () => {
-    if (!validBudget(budget) || ratioSum !== 100) {
+    if (!validBudget(budget) || !validRatios(ratios)) {
       showToast('预算需为 20–300 元，比例之和需为 100%')
       return
     }
@@ -91,6 +74,7 @@ function MealsForm() {
               type="number"
               min={20}
               max={300}
+              step="0.01"
               value={budget}
               onChange={(e) => { setBudget(Number(e.target.value) || 0); setGenerationError('') }}
             />
@@ -110,10 +94,13 @@ function MealsForm() {
               <input
                 type="range"
                 aria-label={`${slot === 'breakfast' ? '早餐' : slot === 'lunch' ? '午餐' : '晚餐'}比例`}
-                min={5}
-                max={70}
+                min={MIN_RATIO}
+                max={MAX_RATIO}
                 value={ratios[slot]}
-                onChange={(e) => adjustRatio(slot, Number(e.target.value))}
+                onChange={(e) => {
+                  const value = Number(e.target.value)
+                  setRatios(current => adjustRatio(current, slot, value))
+                }}
               />
               <div className="ratio-meta">
                 <div className="pct">{ratios[slot]}%</div>

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { loadMap, MapSetupRequired, normalizePlaces, type MapSDK, type Place } from '../services/amap'
+import { loadMap, MAP_TIMEOUT_MS, MapLoadTimeout, MapSetupRequired, normalizePlaces, type MapSDK, type Place } from '../services/amap'
 
 const CATEGORIES = [
   { label: '全部餐饮', type: '餐饮服务', icon: 'food' },
@@ -28,8 +28,7 @@ export function NearbyMap() {
   const map = useRef<AMap.Map | null>(null)
   const sdk = useRef<MapSDK | null>(null)
   const markers = useRef<AMap.Marker[]>([])
-  const request = useRef(0)
-  const searchTimer = useRef<number | undefined>(undefined)
+  const pending = useRef<{ id: number; timer?: number }>({ id: 0 })
   const [category, setCategory] = useState(0)
   const [resultLabel, setResultLabel] = useState('等待搜索')
   const [selected, setSelected] = useState('')
@@ -45,11 +44,18 @@ export function NearbyMap() {
   useEffect(() => {
     let cancelled = false
     let instance: AMap.Map | null = null
-    const timeout = window.setTimeout(() => {
-      if (!cancelled) { setState('error'); setMessage('地图加载超时，请检查网络与高德配置后重试。') }
-    }, 20000)
+    const requests = pending.current
+    const start = Date.now()
+    const timeoutMessage = '地图加载超时，请检查网络与高德配置后重试。'
+    let timeout: number | undefined
     loadMap().then(AMap => {
       if (cancelled || !container.current) return
+      timeout = window.setTimeout(() => {
+        if (cancelled) return
+        cancelled = true
+        setState('error')
+        setMessage(timeoutMessage)
+      }, Math.max(0, MAP_TIMEOUT_MS - (Date.now() - start)))
       sdk.current = AMap
       instance = new AMap.Map(container.current, { zoom: 4, center: [104.1, 35.8], viewMode: '2D' })
       map.current = instance
@@ -61,19 +67,30 @@ export function NearbyMap() {
       if (cancelled) return
       window.clearTimeout(timeout)
       setState(error instanceof MapSetupRequired ? 'setup' : 'error')
-      setMessage(error instanceof MapSetupRequired ? '高德地图尚未配置，暂时无法加载真实地图与地点。' : '高德地图连接失败，请检查网络、Key 和域名配置后重试。')
+      if (error instanceof MapSetupRequired) setMessage('高德地图尚未配置，暂时无法加载真实地图与地点。')
+      else if (error instanceof MapLoadTimeout) setMessage(timeoutMessage)
+      else setMessage('高德地图连接失败，请检查网络、Key 和域名配置后重试。')
     })
-    return () => { cancelled = true; request.current++; window.clearTimeout(timeout); window.clearTimeout(searchTimer.current); instance?.destroy(); map.current = null; sdk.current = null; markers.current = [] }
+    return () => {
+      cancelled = true
+      requests.id++
+      window.clearTimeout(timeout)
+      window.clearTimeout(requests.timer)
+      instance?.destroy()
+      map.current = null
+      sdk.current = null
+      markers.current = []
+    }
   }, [attempt])
 
   const locate = () => {
     if (!sdk.current || !map.current) return
-    const id = ++request.current
+    const id = ++pending.current.id
     setBusy(true)
     setMessage('正在获取位置，请在浏览器中选择是否允许定位…')
     const geolocation = new sdk.current.Geolocation({ enableHighAccuracy: true, timeout: 10000, maximumAge: 0, convert: true, showMarker: false, showCircle: false, panToLocation: false })
     geolocation.getCurrentPosition((status, result) => {
-      if (request.current !== id || !map.current) return
+      if (pending.current.id !== id || !map.current) return
       setBusy(false)
       if (status !== 'complete' || !result.position) { setMessage('未能获取位置。可检查定位权限，或输入城市、地址搜索。'); return }
       map.current.setZoomAndCenter(15, result.position)
@@ -86,7 +103,7 @@ export function NearbyMap() {
     if (!sdk.current || !map.current) return
     if (!nearby && !keyword.trim()) { setMessage('请输入城市、地址或地点名称。'); return }
     if (nearby && map.current.getZoom() < 12) { setMessage('请先定位、搜索具体地址，或放大地图到街区后搜索此区域。'); return }
-    const id = ++request.current
+    const id = ++pending.current.id
     setBusy(true)
     setPlaces([])
     setSelected('')
@@ -96,12 +113,12 @@ export function NearbyMap() {
     setMessage('正在查询高德地点数据…')
     const service = new sdk.current.PlaceSearch({ pageSize: 10, ...(nearby ? { type: CATEGORIES[nextCategory].type } : {}) })
     const timeout = window.setTimeout(() => {
-      if (request.current === id) { request.current++; setBusy(false); setMessage('地点查询超时，请重试。') }
+      if (pending.current.id === id) { pending.current.id++; setBusy(false); setMessage('地点查询超时，请重试。') }
     }, 15000)
-    searchTimer.current = timeout
+    pending.current.timer = timeout
     const callback = (status: string, result: Parameters<typeof normalizePlaces>[0]) => {
       window.clearTimeout(timeout)
-      if (request.current !== id || !sdk.current || !map.current) return
+      if (pending.current.id !== id || !sdk.current || !map.current) return
       setBusy(false)
       if (status !== 'complete' && status !== 'no_data') { setMessage('高德地点查询失败。请检查服务权限、调用额度与网络后重试。'); return }
       const found = normalizePlaces(result)

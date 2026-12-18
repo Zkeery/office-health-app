@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
-import { AppProvider, useApp } from './store/AppContext'
+import { AppProvider } from './store/AppProvider'
+import { useApp } from './store/AppContext'
 import { Layout } from './components/Layout'
 import { Onboarding } from './pages/Onboarding'
 import { Home } from './pages/Home'

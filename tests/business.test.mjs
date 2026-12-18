@@ -1,16 +1,27 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import ts from 'typescript'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { MemoryRouter } from 'react-router-dom'
 import { registerHooks } from 'node:module'
 // Run production domain code without adding a test framework or changing Vite imports.
 registerHooks({
   resolve(specifier, context, next) {
-    if (specifier.startsWith('.') && !/\.[a-z]+$/.test(specifier)) specifier += '.ts'
+    if (specifier.startsWith('.') && !/\.[a-z]+$/.test(specifier)) {
+      specifier += existsSync(new URL(specifier + '.tsx', context.parentURL)) ? '.tsx' : '.ts'
+    }
     return next(specifier, context)
   },
   load(url, context, next) {
-    if (url.endsWith('.ts')) return { format: 'module', shortCircuit: true, source: ts.transpileModule(readFileSync(new URL(url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.ESNext } }).outputText }
+    if (/\.tsx?$/.test(url)) {
+      const source = ts.transpileModule(readFileSync(new URL(url), 'utf8'), {
+        fileName: url,
+        compilerOptions: { module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 },
+      }).outputText
+      return { format: 'module', shortCircuit: true, source }
+    }
     return next(url, context)
   },
 })
@@ -104,4 +115,116 @@ test('40元不辣餐单显示52元门槛，达到门槛可生成完整三餐', (
   assert.equal(minimumMealBudget('不吃辣', available, date), 62)
   assert.equal(minimumMealBudget('不吃辣', available, '2026-09-10'), 52)
   assert.equal(minimumMealBudget('花生过敏', available, date), null)
+})
+
+test('跨日操作只归档，不确认或替换新一天的餐次', () => {
+  const before = regenerate(state(), 80, DEFAULT_RATIOS, date)
+  const tomorrow = '2026-09-10'
+  const rolled = rollDay(before, tomorrow)
+  for (const action of [confirmMealState, swapMealState]) {
+    const after = action(before, 'lunch', tomorrow)
+    assert.deepEqual(after.mealHistory, [before.todayMeals])
+    assert.equal(after.todayMeals.date, tomorrow)
+    assert.deepEqual(after.todayMeals.confirmed, {})
+    assert.equal(after.points, before.points)
+    assert.equal(action(rolled, 'lunch', tomorrow, before.todayMeals), rolled)
+  }
+})
+
+test('同日换餐后旧卡片不能确认新菜品，当前卡片仍可确认', () => {
+  const before = regenerate(state(), 100, DEFAULT_RATIOS, date)
+  const after = swapMealState(before, 'lunch', date)
+  assert.notEqual(before.todayMeals.lunch.id, after.todayMeals.lunch.id)
+  assert.equal(confirmMealState(after, 'lunch', date, before.todayMeals), after)
+  assert.equal(swapMealState(after, 'lunch', date, before.todayMeals), after)
+  assert.equal(confirmMealState(after, 'lunch', date, after.todayMeals).points, 85)
+})
+
+test('两种演示身份均可换未确认餐，会员确认积分翻倍', () => {
+  for (const isMember of [false, true]) {
+    const before = regenerate({ ...state(), isMember }, 100, DEFAULT_RATIOS, date)
+    const swapped = swapMealState(before, 'lunch', date)
+    assert.notEqual(swapped.todayMeals.lunch.id, before.todayMeals.lunch.id)
+    const confirmed = confirmMealState(swapped, 'lunch', date)
+    assert.equal(confirmed.points - before.points, isMember ? 20 : 10)
+    assert.equal(swapMealState(confirmed, 'lunch', date), confirmed)
+  }
+})
+
+const { adjustRatio, splitBudget, validRatios } = await import('../src/data/mealBudget.ts')
+test('55 元连续调整复现路径及所有滑块整数值均不越界，按分守恒', () => {
+  let ratios = DEFAULT_RATIOS
+  const changes = [['breakfast', 70], ['dinner', 5], ['lunch', 70], ['breakfast', 70], ['lunch', 70]]
+  for (const slot of SLOTS) for (let i = 5; i <= 70; i++) changes.push([slot, i])
+  for (const [slot, value] of changes) {
+    ratios = adjustRatio(ratios, slot, value)
+    assert.equal(ratios[slot], value)
+    assert.equal(SLOTS.reduce((sum, key) => sum + ratios[key], 0), 100)
+    assert(SLOTS.every(key => ratios[key] >= 5 && ratios[key] <= 70))
+    for (const budget of [20, 55, 55.01, 299.99, 300]) {
+      const amounts = Object.values(splitBudget(budget, ratios))
+      assert(amounts.every(amount => amount >= 0))
+      assert.equal(amounts.reduce((sum, n) => sum + Math.round(n * 100), 0), Math.round(budget * 100))
+    }
+  }
+})
+
+test('历史越界比例不再产生负值，调整后恢复合法比例', () => {
+  const broken = { breakfast: 30, lunch: 70, dinner: 0 }
+  assert.equal(validRatios(broken), false)
+  assert.deepEqual(splitBudget(55, broken), splitBudget(55, DEFAULT_RATIOS))
+  assert(validRatios(adjustRatio(broken, 'lunch', 70)))
+  assert.deepEqual(regenerate(state(), 55, broken, date).todayMeals.rules.ratios, DEFAULT_RATIOS)
+})
+
+const { weekPlansFrom } = await import('../src/data/weekPlans.ts')
+test('跨日、跨年、闰日和夏令时切换时，重叠日期的计划不变', () => {
+  for (const start of [date, '2026-12-31', '2028-02-28', '2026-03-08', '2026-11-01']) {
+    const first = weekPlansFrom(start)
+    const next = weekPlansFrom(first[1].date)
+    assert.equal(new Set(first.map(plan => plan.date)).size, 7)
+    assert.notDeepEqual(first[0].exerciseIds, next[0].exerciseIds)
+    assert.notEqual(first[0].dietFocus, next[0].dietFocus)
+    for (let i = 0; i < 6; i++) {
+      assert.equal(first[i+1].date, next[i].date)
+      assert.equal(first[i+1].dietFocus, next[i].dietFocus)
+      assert.deepEqual(first[i+1].exerciseIds, next[i].exerciseIds)
+      assert.equal(next[i].isToday, i === 0)
+    }
+  }
+})
+
+const { AppContext } = await import('../src/store/AppContext.tsx')
+const { Membership } = await import('../src/pages/Membership.tsx')
+const { WeekPlan } = await import('../src/pages/WeekPlan.tsx')
+
+test('会员页和七日页只展示已实现权益，免费可见 3 天、演示会员 7 天', () => {
+  for (const isMember of [false, true]) {
+    const value = { ...state(), isMember, weekPlans: weekPlansFrom(date), todayCompletedExercises: [] }
+    const render = Page => renderToStaticMarkup(
+      createElement(MemoryRouter, null, createElement(AppContext.Provider, { value }, createElement(Page))),
+    )
+    const membership = render(Membership)
+    const week = render(WeekPlan)
+    assert.doesNotMatch(membership + week, /有限换餐|无限换餐|动态调整|阶段奖励|专属饮食/)
+    assert.match(membership, /积分加倍/)
+    assert.equal(membership.match(/更换未确认餐次/g)?.length, 2)
+    assert.equal(week.match(/class="diet-focus"/g)?.length, isMember ? 7 : 3)
+  }
+})
+
+test('浏览器拒绝读取存储时应用仍能渲染，并提示暂停保存', async t => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    get() { throw new DOMException('denied', 'SecurityError') },
+  })
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'localStorage', previous)
+    else delete globalThis.localStorage
+  })
+  const { AppProvider } = await import('../src/store/AppProvider.tsx')
+  const html = renderToStaticMarkup(createElement(AppProvider, null, createElement('main', null, '页面内容')))
+  assert.match(html, /暂停保存/)
+  assert.match(html, /页面内容/)
 })
