@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { HistoryNavigation } from './HistoryNavigation'
 import { Toast } from './Toast'
@@ -13,7 +14,13 @@ const TABS = [
 ]
 
 export function Layout() {
-  const { pathname } = useLocation()
+  const { pathname, hash } = useLocation()
+  const main = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    const target = hash ? document.getElementById(hash.slice(1)) : null
+    if (target && main.current?.contains(target)) target.scrollIntoView({ block: 'start' })
+    else main.current?.scrollTo(0, 0)
+  }, [pathname, hash])
   if (pathname === '/map') return <div className="map-shell"><Outlet /><Toast /></div>
   return (
     <div className={`phone-shell studio-shell ${pathname === "/meals" ? "meals-shell" : ""}`}>
@@ -25,7 +32,7 @@ export function Layout() {
         <HistoryNavigation />
         <PointsChip compact />
       </div>
-      <main className="phone-main">
+      <main ref={main} className="phone-main">
         <Outlet />
       </main>
       <nav className="tabbar" aria-label="主导航">

@@ -228,3 +228,34 @@ test('浏览器拒绝读取存储时应用仍能渲染，并提示暂停保存',
   assert.match(html, /暂停保存/)
   assert.match(html, /页面内容/)
 })
+
+const { checkInPoints, recordCheckIn } = await import('../src/store/checkIn.ts')
+const { Home } = await import('../src/pages/Home.tsx')
+const { CheckInModal } = await import('../src/components/CheckInModal.tsx')
+
+test('昨日打卡表单不能提交到今天，重新填写后仅奖励一次', () => {
+  const before = state()
+  const stale = { date: '2026-09-08', moved: false, ate: true, energy: 4 }
+  const empty = { ...before, checkIns: [] }
+  assert.equal(recordCheckIn(empty, stale, date), empty)
+  const current = { ...stale, date }
+  const next = recordCheckIn(empty, current, date)
+  assert.equal(next.points, empty.points + 20)
+  assert.deepEqual(next.checkIns, [{ ...current, moved: true }])
+  assert.equal(recordCheckIn(next, current, date), next)
+})
+
+test('首页与打卡弹窗的奖励提示和实际积分一致', () => {
+  for (const isMember of [false, true]) {
+    const value = { ...state(), isMember, checkIns: [], weekPlans: weekPlansFrom(date), todayCompletedExercises: [] }
+    const render = page => renderToStaticMarkup(
+      createElement(MemoryRouter, null, createElement(AppContext.Provider, { value }, page)),
+    )
+    const gain = isMember ? 40 : 20
+    assert.equal(checkInPoints(isMember), gain)
+    assert(render(createElement(Home)).includes('立即打卡反馈 +' + gain))
+    assert(render(createElement(CheckInModal, { open: true })).includes('提交打卡 +' + gain))
+    const next = recordCheckIn(value, { date, ate: true, moved: false, energy: 3 }, date)
+    assert.equal(next.points - value.points, gain)
+  }
+})

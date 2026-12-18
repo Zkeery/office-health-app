@@ -17,7 +17,7 @@ export interface AppContextValue extends AppPersisted {
   updateProfile: (profile: OnboardingProfile) => void
   confirmMeal: (slot: MealSlot) => void
   completeExercise: (exerciseId: string) => void
-  submitCheckIn: (record: Omit<CheckInRecord, 'date'>) => void
+  submitCheckIn: (record: CheckInRecord) => void
   weekPlans: WeekDayPlan[]
   weekCheckInCount: number
   todayCompletedExercises: string[]

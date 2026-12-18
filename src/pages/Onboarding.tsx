@@ -1,3 +1,4 @@
+import { BudgetInput } from '../components/BudgetInput'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useApp } from '../store/AppContext'
@@ -110,13 +111,7 @@ export function Onboarding({ review = false }: { review?: boolean }) {
             <label className="field">
               <span className="field-label">每日餐饮预算（元）</span>
               <div className="budget-wrap">
-                <input
-                  type="number"
-                  min={20}
-                  max={300}
-                  value={dailyBudget}
-                  onChange={(e) => setDailyBudget(Number(e.target.value))}
-                />
+                <BudgetInput value={dailyBudget} onChange={setDailyBudget} />
               </div>
               <p className="hint">预算范围 20–300 元。默认按早 20% / 午 40% / 晚 40% 拆分，可在「出餐」调整</p>
             </label>

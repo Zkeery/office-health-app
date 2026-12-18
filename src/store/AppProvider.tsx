@@ -1,33 +1,50 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { AppPersisted, CheckInRecord, MealSlot, OnboardingProfile } from '../types'
 import { EXERCISES } from '../data/exercises'
 import { addDaysISO, DEFAULT_RATIOS, todayISO } from '../data/meals'
+import { recordCheckIn } from './checkIn'
 import { weekPlansFrom } from '../data/weekPlans'
 import { rollDay, regenerate, matchesDisplayedMeal, confirmMealState, swapMealState } from './mealState'
 import { AppContext, type AppContextValue, type ToastFn } from './AppContext'
-import { DEFAULT_STATE, STORAGE_KEY, readState, saveState } from './storage'
+import { DEFAULT_STATE, STORAGE_KEY, readState, reconcileState, saveState } from './storage'
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [initial] = useState(readState)
   const [state, setState] = useState<AppPersisted>(() => rollDay(initial ?? DEFAULT_STATE))
-  const [storageError, setStorageError] = useState<'read' | 'write' | null>(initial ? null : 'read')
-  const [date, setDate] = useState(todayISO)
+  const lastSaved = useRef(initial)
+  const [storageError, setStorageError] = useState<'read' | 'write' | 'conflict' | null>(initial ? null : 'read')
+  const date = state.todayMeals?.date ?? todayISO()
   const [toast, setToast] = useState<string | null>(null)
   const [toastPoints, setToastPoints] = useState<number | null>(null)
 
   useEffect(() => {
-    if (storageError) return
-    if (!saveState(state)) queueMicrotask(() => setStorageError('write'))
+    if (storageError || !lastSaved.current) return
+    const saved = readState()
+    if (!saved) {
+      queueMicrotask(() => setStorageError('read'))
+      return
+    }
+    const next = reconcileState(lastSaved.current, state, saved)
+    if (!next) {
+      queueMicrotask(() => setStorageError('conflict'))
+      return
+    }
+    if (next !== saved && !saveState(next)) {
+      queueMicrotask(() => setStorageError('write'))
+      return
+    }
+    lastSaved.current = next
+    if (next !== state) queueMicrotask(() => setState(current => current === state ? next : current))
   }, [state, storageError])
 
   useEffect(() => {
-    const refresh = () => { setDate(todayISO()); setState(s => rollDay(s)) }
+    const refresh = () => setState(s => rollDay(s))
     const sync = (event: StorageEvent) => {
       if (event.key !== STORAGE_KEY || !event.newValue || storageError) return
       const saved = readState()
       if (!saved) { setStorageError('read'); return }
-      setState(rollDay(saved))
-      setDate(todayISO())
+      const previous = lastSaved.current
+      setState(current => current === previous ? rollDay(saved) : current)
     }
     const timer = window.setInterval(refresh, 1000)
     window.addEventListener('focus', refresh)
@@ -134,22 +151,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
   )
 
   const submitCheckIn = useCallback(
-    (record: Omit<CheckInRecord, 'date'>) => {
+    (record: CheckInRecord) => {
       const today = todayISO()
-      setState((s) => {
-        const exists = s.checkIns.some((c) => c.date === today)
-        if (exists) {
-          queueMicrotask(() => showToast('今日已打卡'))
-          return s
-        }
-        const mult = s.isMember ? 2 : 1
-        const gained = 20 * mult
-        queueMicrotask(() => showToast('打卡成功', gained))
-        return {
-          ...s,
-          points: s.points + gained,
-          checkIns: [...s.checkIns, { ...record, moved: (s.completedExercises[today]?.length ?? 0) > 0 || record.moved, date: today }],
-        }
+      if (record.date !== today) {
+        setState(s => rollDay(s, today))
+        showToast('日期已变化，请重新填写今日打卡')
+        return
+      }
+      setState(s => {
+        const next = recordCheckIn(s, record, today)
+        if (next === s) queueMicrotask(() => showToast('今日已打卡'))
+        else queueMicrotask(() => showToast('打卡成功', next.points - s.points))
+        return next
       })
     },
     [showToast],
@@ -189,9 +202,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   return <AppContext.Provider value={value}>
     {storageError && <div className="storage-warning" role="alert">
-      {storageError === 'read'
-        ? '本地记录读取失败，已暂停保存以保护原记录。当前改动仅在本页有效。'
-        : '本地保存失败，最新改动可能在刷新后丢失。请检查浏览器存储权限和剩余空间。'}
+      {storageError === 'read' && '本地记录读取失败，已暂停保存以保护原记录。当前改动仅在本页有效。'}
+      {storageError === 'conflict' && '其他页面也修改了这些记录，已暂停保存。请先核对并记下本页改动，再刷新载入已保存版本。'}
+      {storageError === 'write' && '本地保存失败，最新改动可能在刷新后丢失。请检查浏览器存储权限和剩余空间。'}
       {storageError === 'write' && <button type="button" onClick={() => setStorageError(null)}>重试保存</button>}
     </div>}
     {children}

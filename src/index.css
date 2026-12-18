@@ -43,6 +43,13 @@ ul { list-style: none; }
   font-size: 14px;
 }
 .storage-warning button { margin-left: 8px; text-decoration: underline; }
+#root:has(> .storage-warning):has(.studio-shell) {
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.storage-warning + .app-bg:has(.studio-shell) { min-height: 0; }
+.storage-warning + .app-bg .studio-shell { min-height: 0; height: auto; }
 
 .app-bg {
   min-height: 100dvh;
@@ -477,7 +484,7 @@ ul { list-style: none; }
 .map-place { display: grid; gap: 8px; text-align: left; width: 100%; cursor: pointer; font: inherit; }
 
 /* Full-window map workspace */
-.map-shell { width: 100%; height: 100dvh; overflow: hidden; background: #f5f5f1; color: #2b3830; }
+.map-shell { width: 100%; height: 100dvh; min-height: 640px; overflow: hidden; background: #f5f5f1; color: #2b3830; }
 .explore-page { --map-orange: #ee7037; height: 100%; display: grid; grid-template: 88px minmax(0, 1fr) / 96px minmax(0, 1fr); }
 .explore-page button, .explore-page input { font: inherit; }
 .explore-page button { cursor: pointer; }
@@ -607,8 +614,6 @@ ul { list-style: none; }
 .meals-shell { --brand: #df683e; --brand-dark: #ba4a26; --ink: #32392f; --muted: #8b8e84; --line: #eeeee5; width: min(1160px, 100%); background: #fafaf5; border-radius: 24px; box-shadow: 0 12px 60px #333c3010; }
 .meals-shell .phone-topbar { height: 70px; flex-shrink: 0; padding: 0 32px; background: #fff; }
 .meals-shell .brand-mark { background: #df683e; }
-.meals-shell .phone-main { padding: 30px 40px 32px; overflow: visible; }
-.meals-shell .tabbar { position: sticky; bottom: 0; flex-shrink: 0; height: 64px; margin-top: auto; }
 .meals-shell .tab.active { background: #fff6ed; }
 .meals-redesign { gap: 28px; }
 .meals-hero { display: flex; align-items: center; justify-content: space-between; min-height: 210px; padding: 10px 22px 10px 8px; }
@@ -687,7 +692,6 @@ ul { list-style: none; }
  .meals-shell { border-radius: 0; min-height: 100dvh; }
  .app-bg:has(.meals-shell) { padding: 0; }
  .meals-shell .phone-topbar { padding: 0 16px; height: 56px; }
- .meals-shell .phone-main { padding: 22px 18px; }
  .meals-hero { padding: 0; min-height: 155px; }
  .meals-hero h1 { font-size: 25px; letter-spacing: -.5px; }
  .meals-hero .eyebrow { font-size: 8px; letter-spacing: 1px; margin-bottom: 12px; }
@@ -695,15 +699,13 @@ ul { list-style: none; }
  .meal-hero-art { width: 120px; height: 140px; transform: scale(.63); transform-origin: 30% 50%; }
  .hero-plate { left: 0; }
  .hero-sticker { right: -60px; bottom: -2px; }
- .hero-orbit { inset: 0 -75px 0 -25px; }
+ .hero-orbit { inset: 0 -55px 0 -25px; }
  .meals-workspace { grid-template-columns: 1fr; gap: 22px; }
  .meals-budget-panel { padding: 21px; }
  .meals-redesign { gap: 20px; }
  :is(.meals-redesign, .studio-page) .meal-card { padding-left: 70px; }
  .meals-shell .history-nav button { font-size: 10px; padding: 5px; }
 }
-.meals-shell .tabbar { position: fixed; left: 50%; right: auto; transform: translateX(-50%); width: min(1160px, 100%); bottom: 0; }
-.meals-shell .phone-main { padding-bottom: 90px; }
 .meals-redesign .ratio-row input[type=range] { accent-color: #a0ad86; height: 20px; }
 .meals-redesign .ratio-block { gap: 6px; }
 :is(.meals-redesign, .studio-page) .meal-rest, :is(.meals-redesign, .studio-page) .meal-summary .hint, .meals-redesign .budget-save-note { color: #7f8775; }
@@ -711,11 +713,12 @@ ul { list-style: none; }
 /* Shared visual language across the complete application */
 :root { --brand: #df683e; --brand-dark: #b95330; --brand-soft: #fff2e9; --bg: #fafaf5; --ink: #32392f; --muted: #7e8576; --line: #e8eadf; --ok: #7e9165; --ok-soft: #f0f4e9; --shadow: 0 6px 24px #37412e06; }
 body { background: #efeee7; }
-.studio-shell { width: min(1160px,100%); background: #fafaf5; border-radius: 24px; box-shadow: 0 12px 60px #333c3010; }
+.studio-shell { height: calc(100dvh - 36px); width: min(1160px,100%); background: #fafaf5; border-radius: 24px; box-shadow: 0 12px 60px #333c3010; }
 .studio-shell .phone-topbar { height: 70px; flex-shrink: 0; padding: 0 32px; background: #fff; }
 .studio-shell .brand-mark { background: #df683e; }
-.studio-shell .phone-main { padding: 30px 40px 100px; overflow: visible; }
-.studio-shell .tabbar { position: fixed; left: 50%; right: auto; transform: translateX(-50%); width: min(1160px,100%); bottom: 0; grid-template-columns: repeat(6,1fr); height: 66px; box-shadow: 0 -5px 30px #3c473308; }
+/* Reserve space for navigation so it cannot intercept taps on scrolled content. */
+.studio-shell .phone-main { min-height: 0; overflow: auto; padding: 30px 40px; scroll-padding: 12px; }
+.studio-shell .tabbar { position: static; flex: none; grid-template-columns: repeat(6,1fr); height: calc(66px + env(safe-area-inset-bottom, 0px)); box-shadow: 0 -5px 30px #3c473308; }
 .studio-shell .tab { font-weight: 500; color: #929985; gap: 5px; }
 .studio-shell .tab-icon { font-family: system-ui; font-size: 22px; }
 .studio-shell .tab.active { color: #c3643d; background: #fff5ec; }
@@ -831,7 +834,7 @@ body { background: #efeee7; }
  .app-bg:has(.studio-shell), .app-bg:has(.studio-onboarding) { padding: 0; }
  .studio-shell { border-radius: 0; min-height: 100dvh; }
  .studio-shell .phone-topbar { height: 56px; padding: 0 16px; }
- .studio-shell .phone-main { padding: 20px 18px 90px; }
+ .studio-shell .phone-main { padding: 20px 18px; }
  .studio-shell .history-nav button { font-size: 10px; padding: 5px; }
  .studio-shell .tab { font-size: 10px; }
  .studio-page { gap: 18px; }
@@ -841,7 +844,7 @@ body { background: #efeee7; }
  .studio-header .muted { font-size: 11px; margin-top: 12px; }
  .studio-header-art { width: 85px; height: 110px; }
  .studio-header-art span { width: 72px; height: 72px; font-size: 39px; }
- .studio-header-art::before { inset: 20px 0; }
+ .studio-header-art::before { inset: 20px 3px; }
  .studio-header-art b { font-size: 5px; letter-spacing: .6px; }
  .studio-header-art i { width: 14px; height: 14px; right: 0; top: 16px; }
  .home-page, .profile-page { grid-template-columns: 1fr; }
@@ -857,4 +860,18 @@ body { background: #efeee7; }
  .studio-onboarding .card { padding: 23px; }
  .modal-backdrop { place-items: end center; padding: 10px; }
  .modal { padding: 23px; }
+}
+@media (max-width: 600px) {
+  .studio-header h1, .meals-hero h1 { text-wrap: balance; }
+  .explore-search-area { left: 14px; right: auto; }
+  .explore-results { overflow-y: auto; }
+  .explore-result-list:has(.explore-empty) { padding-bottom: 0; }
+  .explore-data-note { bottom: max(187px, calc(36% + 17px)); }
+  .explore-map-actions { bottom: max(185px, calc(36% + 20px)); }
+  .explore-canvas { min-height: 430px; }
+  .map-shell { min-height: 558px; }
+}
+@media (max-width: 360px) {
+  .meals-hero h1 { font-size: 21px; }
+  .meal-hero-art { width: 96px; transform: scale(.5); }
 }

@@ -1,6 +1,7 @@
 import { StudioHeader } from '../components/StudioHeader'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { checkInPoints } from '../store/checkIn'
 import { useApp } from '../store/AppContext'
 import { MealCard } from '../components/MealCard'
 import { ProgressBar } from '../components/ProgressBar'
@@ -12,6 +13,7 @@ import type { MealSlot } from '../types'
 
 export function Home() {
   const {
+    isMember,
     profile,
     todayMeals,
     ensureTodayMeals,
@@ -116,7 +118,7 @@ export function Home() {
         className="btn primary block cta"
         onClick={() => setCheckOpen(true)}
       >
-        {checkedToday ? '查看今日打卡' : '立即打卡反馈 +20'}
+        {checkedToday ? '查看今日打卡' : `立即打卡反馈 +${checkInPoints(isMember)}`}
       </button>
 
       <p className="hint center">

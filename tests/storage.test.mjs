@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { DEFAULT_STATE, readState, saveState } from '../src/store/storage.ts'
+import { DEFAULT_STATE, readState, reconcileState, saveState } from '../src/store/storage.ts'
 
 function mockStorage(t, storage) {
   const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
@@ -41,4 +41,23 @@ test('区分空记录与损坏记录，拒绝存储权限时可安全降级', t 
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('denied') } })
   assert.equal(readState(), null)
   assert.equal(saveState(DEFAULT_STATE), false)
+})
+
+test('跨页重试保留独立的用餐、运动和各自积分，不重复加分', () => {
+  const date = '2026-12-18'
+  const base = { ...DEFAULT_STATE, onboarded: true, points: 10, todayMeals: { date, confirmed: { breakfast: true } } }
+  const draft = { ...base, points: 20, todayMeals: { date, confirmed: { breakfast: true, lunch: true } } }
+  const saved = { ...base, points: 25, completedExercises: { [date]: ['e1'] } }
+  const merged = reconcileState(base, draft, saved)
+  assert.deepEqual(merged, { ...draft, completedExercises: saved.completedExercises, points: 35 })
+  assert.equal(reconcileState(base, draft, structuredClone(draft)), draft)
+  assert.equal(reconcileState(merged, merged, saved), saved)
+})
+
+test('重试遇到冲突、重置或跨日时不覆盖其他页面的记录', () => {
+  const base = { ...DEFAULT_STATE, onboarded: true, profile: { dailyBudget: 60 } }
+  const draft = { ...base, profile: { dailyBudget: 80 } }
+  assert.equal(reconcileState(base, draft, { ...base, profile: { dailyBudget: 90 } }), null)
+  assert.equal(reconcileState(base, draft, DEFAULT_STATE), null)
+  assert.equal(reconcileState(base, draft, { ...base, todayMeals: { date: '2026-12-19' } }), null)
 })

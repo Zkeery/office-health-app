@@ -1,14 +1,17 @@
 import { useState } from 'react'
+import { checkInPoints } from '../store/checkIn'
 import { useApp } from '../store/AppContext'
 import { todayISO } from '../data/meals'
 
 export function CheckInModal({ open, onClose }: { open: boolean; onClose: () => void }) {
-  return open ? <CheckInForm onClose={onClose} /> : null
+  const { todayMeals } = useApp()
+  const date = todayMeals?.date ?? todayISO()
+  return open ? <CheckInForm key={date} date={date} onClose={onClose} /> : null
 }
 
-function CheckInForm({ onClose }: { onClose: () => void }) {
-  const { submitCheckIn, checkIns, todayCompletedExercises, todayMeals } = useApp()
-  const saved = checkIns.find((c) => c.date === todayISO())
+function CheckInForm({ date, onClose }: { date: string; onClose: () => void }) {
+  const { isMember, submitCheckIn, checkIns, todayCompletedExercises, todayMeals } = useApp()
+  const saved = checkIns.find((c) => c.date === date)
   const already = !!saved
   const recordedMovement = todayCompletedExercises.length > 0
   const [ate, setAte] = useState<boolean | null>(null)
@@ -18,7 +21,7 @@ function CheckInForm({ onClose }: { onClose: () => void }) {
 
   const submit = () => {
     if (!already && ate !== null && (recordedMovement || moved !== null) && energy !== null) {
-      submitCheckIn({ ate, moved: recordedMovement || moved === true, energy, note: note.trim() || undefined })
+      submitCheckIn({ date, ate, moved: recordedMovement || moved === true, energy, note: note.trim() || undefined })
     }
     onClose()
   }
@@ -80,7 +83,7 @@ function CheckInForm({ onClose }: { onClose: () => void }) {
           </button>
           {!already && (
             <button type="button" className="btn primary" onClick={submit} disabled={ate === null || (!recordedMovement && moved === null) || energy === null}>
-              提交打卡 +20
+              提交打卡 +{checkInPoints(isMember)}
             </button>
           )}
         </div>

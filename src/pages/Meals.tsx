@@ -1,3 +1,4 @@
+import { BudgetInput } from '../components/BudgetInput'
 import { Link } from 'react-router-dom'
 import { useState } from 'react'
 import { adjustRatio, MAX_RATIO, MIN_RATIO, splitBudget, validRatios } from '../data/mealBudget'
@@ -70,14 +71,7 @@ function MealsForm() {
         <label className="field">
           <span className="field-label">每日餐饮预算 <span className="budget-unit">CNY / 天</span></span>
           <div className="budget-wrap">
-            <input
-              type="number"
-              min={20}
-              max={300}
-              step="0.01"
-              value={budget}
-              onChange={(e) => { setBudget(Number(e.target.value) || 0); setGenerationError('') }}
-            />
+            <BudgetInput value={budget} onChange={value => { setBudget(value); setGenerationError('') }} />
           </div>
         </label>
 
