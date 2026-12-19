@@ -875,3 +875,50 @@ body { background: #efeee7; }
   .meals-hero h1 { font-size: 21px; }
   .meal-hero-art { width: 96px; transform: scale(.5); }
 }
+
+/* Dish search and the selected restaurant stay separate from meal confirmation. */
+.meal-actions { flex-wrap: wrap; align-items: center; }
+.meal-find { color: #ad4724; font-size: 12px; font-weight: 600; margin-right: auto; padding: 7px 0; }
+.meal-choice { font-size: 12px; line-height: 1.6; padding: 10px; background: #f1f5eb; color: #4c603e; border-radius: 10px; overflow-wrap: anywhere; }
+.meal-card:target { border-color: #da965c; }
+.dish-context {
+  display: block; margin-top: 10px; background: #fffdf7; border-radius: 16px;
+  padding: 12px 16px; box-shadow: 0 4px 18px #34443712; color: #38432f; font-size: 14px;
+}
+.dish-context div { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.explore-page .dish-context a { color: #ac4926; white-space: nowrap; font-size: 12px; }
+.dish-context p { color: #606951; font-size: 12px; margin-top: 3px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.explore-position span, .dish-context strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.explore-position button { flex: none; }
+.explore-page .return-restaurant { display: block; flex: none; margin: 0 16px 8px; background: #a6401e; color: white; padding: 9px 12px; border-radius: 12px; text-align: center; font-size: 13px; overflow-wrap: anywhere; }
+.explore-results { overflow-y: auto; }
+.explore-result-list:has(.explore-place) { min-height: 110px; }
+@media (min-width: 601px) {
+  .dining-map .explore-results { top: 282px; }
+  .dining-map .explore-search-area { top: 282px; }
+  .dining-map .explore-panel-head { padding-top: 14px; }
+  .dining-map .explore-kicker { display: none; }
+  .dining-map .explore-result-count { padding: 6px 0; }
+}
+@media (min-width: 601px) and (max-height: 760px) {
+  .dining-map .explore-map-actions { bottom: 53px; }
+  .dining-map .explore-map-actions button { height: 40px; }
+}
+@media (min-width: 601px) and (max-width: 660px) {
+  .dining-map .explore-search-area { font-size: 12px; padding-inline: 10px; }
+}
+@media (max-width: 600px) {
+  .dish-context { padding: 9px 12px; margin-top: 7px; font-size: 13px; }
+  .dish-context p { font-size: 11px; }
+  .dining-map .explore-search-area { top: 210px; }
+  .dining-map .explore-results { height: 38%; min-height: 210px; }
+  .dining-map .explore-map-actions { bottom: max(232px, calc(38% + 22px)); }
+  .dining-map .explore-data-note { bottom: max(232px, calc(38% + 22px)); }
+  .dining-map .explore-title, .dining-map .explore-panel-footer { display: none; }
+  .dining-map .explore-position span::after { content: ' · 1.5 km'; }
+  .dining-map .explore-panel-head { padding-top: 4px; }
+  .dining-map .explore-position { margin-top: 5px; }
+  .dining-map .explore-message { margin: 4px 0 7px; }
+  .dining-map .return-restaurant { font-size: 12px; margin: 0 12px 6px; padding: 7px 9px; }
+  .map-shell:has(.dining-map) { min-height: 704px; }
+}

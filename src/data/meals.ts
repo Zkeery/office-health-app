@@ -58,7 +58,7 @@ export function planTotal(plan: DayMealPlan | null) {
 }
 
 // Ratios are preferences; total daily budget and dietary exclusions are hard constraints.
-export function generateDayMeals(totalBudget: number, ratios: Record<MealSlot, number>, note: string, date: string, previous?: DayMealPlan | null): DayMealPlan {
+export function generateDayMeals(totalBudget: number, ratios: Record<MealSlot, number>, note: string, date: string, previous?: DayMealPlan | null, replace = false): DayMealPlan {
   const fixed = previous?.date === date ? previous : null
   const plan: DayMealPlan = { date, breakfast: null, lunch: null, dinner: null, confirmed: { ...fixed?.confirmed }, rules: { budget: totalBudget, note, ratios: { ...ratios } } }
   for (const slot of SLOTS) if (fixed?.confirmed[slot]) plan[slot] = fixed[slot]
@@ -67,12 +67,14 @@ export function generateDayMeals(totalBudget: number, ratios: Record<MealSlot, n
   const options: { meals: MealItem[]; score: number }[] = []
   for (const breakfast of pools[0]) for (const lunch of pools[1]) for (const dinner of pools[2]) {
     const meals = [breakfast, lunch, dinner]
+    if (replace && fixed && SLOTS.every((slot, i) => fixed[slot]?.id === meals[i].id)) continue
     if (meals.reduce((sum, m) => sum + m.price, 0) > totalBudget) continue
     const score = meals.reduce((sum, m, i) => sum + Math.abs(m.price - totalBudget * ratios[SLOTS[i]] / 100), 0)
     options.push({ meals, score })
   }
   options.sort((a, b) => a.score - b.score)
   const selected = options[Math.floor(Math.random() * Math.min(4, options.length))]
+  if (!selected && replace && fixed && !planIssues(fixed, totalBudget, note).length) return fixed
   if (selected) SLOTS.forEach((slot, i) => { plan[slot] = selected.meals[i] })
   return plan
 }

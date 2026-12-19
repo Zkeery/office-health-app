@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react'
-import type { AppPersisted, CheckInRecord, MealSlot, OnboardingProfile, WeekDayPlan } from '../types'
+import type { AppPersisted, DayMealPlan, CheckInRecord, MealSlot, OnboardingProfile, WeekDayPlan } from '../types'
 
 export type ToastFn = (msg: string, points?: number) => void
 
@@ -12,7 +12,7 @@ export interface AppContextValue extends AppPersisted {
   resetOnboarding: () => void
   setMember: (v: boolean) => void
   addPoints: (n: number, reason: string) => void
-  regenerateMeals: (budget: number, ratios?: Record<MealSlot, number>) => void
+  saveMealPlan: (plan: DayMealPlan) => void
   swapMeal: (slot: MealSlot) => void
   updateProfile: (profile: OnboardingProfile) => void
   confirmMeal: (slot: MealSlot) => void

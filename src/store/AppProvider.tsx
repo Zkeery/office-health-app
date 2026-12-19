@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { AppPersisted, CheckInRecord, MealSlot, OnboardingProfile } from '../types'
+import type { AppPersisted, DayMealPlan, CheckInRecord, MealSlot, OnboardingProfile } from '../types'
 import { EXERCISES } from '../data/exercises'
 import { addDaysISO, DEFAULT_RATIOS, todayISO } from '../data/meals'
 import { recordCheckIn } from './checkIn'
@@ -95,9 +95,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     showToast('档案已保存，未确认餐次已按新规则更新；历史记录保留')
   }, [showToast])
 
-  const regenerateMeals = useCallback((budget: number, ratios = DEFAULT_RATIOS) => {
-    setState(s => regenerate(s, budget, ratios))
-  }, [])
+  // Save the exact combination validated by the form, without another random draw.
+  const saveMealPlan = (plan: DayMealPlan) => {
+    setState(s => {
+      if (!s.profile || !plan.rules || plan.date !== todayISO() || s.todayMeals !== state.todayMeals) return s
+      return { ...s, profile: { ...s.profile, dailyBudget: plan.rules.budget }, todayMeals: plan }
+    })
+  }
 
   const displayed = state.todayMeals
   const swapMeal = useCallback((slot: MealSlot) => {
@@ -188,7 +192,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     resetOnboarding,
     setMember,
     addPoints: award,
-    regenerateMeals,
+    saveMealPlan,
     swapMeal,
     updateProfile,
     confirmMeal,

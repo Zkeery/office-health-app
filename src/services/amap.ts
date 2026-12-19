@@ -6,6 +6,9 @@ export interface Place {
   id: string
   name: string
   address: string
+  type?: string
+  typecode?: string
+  distanceMeters?: number
   location: AMap.LngLat
 }
 interface SearchResult { poiList?: { pois?: Place[] } }
@@ -66,6 +69,6 @@ export function loadMap(): Promise<MapSDK> {
 }
 
 export function normalizePlaces(result: SearchResult): Place[] {
-  return (result.poiList?.pois ?? []).filter(place => place && typeof place.id === 'string' && typeof place.name === 'string' && place.location)
+  return (result?.poiList?.pois ?? []).filter(place => place && typeof place.id === 'string' && typeof place.name === 'string' && place.location)
     .map(place => ({ ...place, address: typeof place.address === 'string' ? place.address : '' }))
 }

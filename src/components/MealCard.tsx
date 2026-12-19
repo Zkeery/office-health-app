@@ -1,3 +1,6 @@
+import { Link, useLocation } from 'react-router-dom'
+import { useApp } from '../store/AppContext'
+import { mealMapLink } from '../data/mealSearch'
 import type { MealItem, MealSlot } from '../types'
 import { MEAL_LABEL } from '../data/meals'
 
@@ -20,6 +23,9 @@ export function MealCard({
   showActions?: boolean
   blocked?: boolean
 }) {
+  const { todayMeals } = useApp()
+  const choice = useLocation().state?.restaurant
+  const mapLink = todayMeals && mealMapLink(todayMeals, slot)
   if (!meal) {
     return (
       <div className={`meal-card empty meal-${slot}`}>
@@ -29,7 +35,7 @@ export function MealCard({
     )
   }
   return (
-    <div className={`meal-card meal-${slot} ${confirmed ? 'confirmed' : ''}`}>
+    <div id={`meal-${slot}`} className={`meal-card meal-${slot} ${confirmed ? 'confirmed' : ''}`}>
       <div className="meal-card-top">
         <span className="meal-slot">{MEAL_LABEL[slot]}</span>
         {confirmed && <span className="pill ok">已确认</span>}
@@ -48,8 +54,12 @@ export function MealCard({
           ))}
         </div>
       </div>
+      {choice && choice.day === todayMeals?.date && choice.slot === slot && choice.dish === meal.id &&
+        <p className="meal-choice">备选餐厅 · {choice.name}<br />{choice.address} · 请到店核实菜品和价格</p>}
       {showActions && (
         <div className="meal-actions">
+          {mapLink && !confirmed && !blocked && <Link className="meal-find" to={mapLink}
+            aria-label={`找附近餐厅 · ${meal.name}`}>找附近餐厅 ↗</Link>}
           {onSwap && !confirmed && (
             <button type="button" className="btn ghost sm" onClick={onSwap}>
               换一餐

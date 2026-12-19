@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
+import { useApp } from '../store/AppContext'
+import { todayISO } from '../data/meals'
+import { resolveMealSearch } from '../data/mealSearch'
+import { CATEGORIES, nearbyPlaces, pointOf, RADIUS, searchCenter, type Center } from '../services/nearby'
 import { loadMap, MAP_TIMEOUT_MS, MapLoadTimeout, MapSetupRequired, normalizePlaces, type MapSDK, type Place } from '../services/amap'
 
-const CATEGORIES = [
-  { label: '全部餐饮', type: '餐饮服务', icon: 'food' },
-  { label: '咖啡茶饮', type: '咖啡厅|茶艺馆|冷饮店', icon: 'cup' },
-  { label: '公园散步', type: '公园', icon: 'tree' },
-  { label: '运动场馆', type: '体育休闲服务', icon: 'sport' },
-] as const
+type SearchKind = 'address' | 'dish' | 'category'
+type MealSearch = ReturnType<typeof resolveMealSearch>
+
 function MapIcon({ name }: { name: string }) {
   const paths: Record<string, string> = {
     pin: 'M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z M15 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
@@ -24,6 +25,22 @@ function MapIcon({ name }: { name: string }) {
 }
 
 export function NearbyMap() {
+  const { todayMeals } = useApp()
+  const { search } = useLocation()
+  const meal = resolveMealSearch(search, todayMeals, todayISO())
+  const expired = !meal && new URLSearchParams(search).has('meal')
+  return <MapView key={meal ? meal.day + meal.slot + meal.meal.id : 'plain'} meal={meal} expired={expired} />
+}
+
+function MapView({ meal, expired }: { meal: MealSearch; expired: boolean }) {
+  const { profile } = useApp()
+  const dining = !!meal
+  const pinned = useRef<Center | null>(null)
+  const moving = useRef(false)
+  const [centerName, setCenterName] = useState('')
+  const [kind, setKind] = useState<SearchKind>('address')
+  const results = useRef<HTMLDivElement>(null)
+  const [restaurant, setRestaurant] = useState<Place | null>(null)
   const container = useRef<HTMLDivElement>(null)
   const map = useRef<AMap.Map | null>(null)
   const sdk = useRef<MapSDK | null>(null)
@@ -45,23 +62,35 @@ export function NearbyMap() {
     let cancelled = false
     let instance: AMap.Map | null = null
     const requests = pending.current
-    const start = Date.now()
     const timeoutMessage = '地图加载超时，请检查网络与高德配置后重试。'
     let timeout: number | undefined
     loadMap().then(AMap => {
       if (cancelled || !container.current) return
+      // A slow SDK download must not consume the map instance’s own ready timeout.
       timeout = window.setTimeout(() => {
         if (cancelled) return
         cancelled = true
         setState('error')
         setMessage(timeoutMessage)
-      }, Math.max(0, MAP_TIMEOUT_MS - (Date.now() - start)))
+      }, MAP_TIMEOUT_MS)
       sdk.current = AMap
-      instance = new AMap.Map(container.current, { zoom: 4, center: [104.1, 35.8], viewMode: '2D' })
+      instance = new AMap.Map(container.current, { zoom: 4, center: [104.1, 35.8], viewMode: '2D', animateEnable: false })
       map.current = instance
       instance.addControl(new AMap.Scale())
+      instance.on('movestart', () => { moving.current = true })
+      instance.on('moveend', () => { moving.current = false })
+      instance.on('dragstart', () => {
+        pinned.current = null
+        requests.id++
+        window.clearTimeout(requests.timer)
+        setBusy(false)
+        setCenterName('')
+        setArea('已移动地图，请重新搜索此区域。')
+        clearResults()
+        setMessage('已切换到地图中心，请重新搜索此区域。')
+      })
       instance.on('complete', () => {
-        if (!cancelled) { window.clearTimeout(timeout); setState('ready'); setMessage('地图已连接高德，拖动或缩放可查看其他区域。') }
+        if (!cancelled) { window.clearTimeout(timeout); setState('ready'); setMessage(dining ? '先搜索地址并选择地点，或使用定位。' : '搜索地址或定位后，可查询周边。') }
       })
     }).catch(error => {
       if (cancelled) return
@@ -81,10 +110,27 @@ export function NearbyMap() {
       sdk.current = null
       markers.current = []
     }
-  }, [attempt])
+  }, [attempt, dining])
+
+  function clearResults() {
+    results.current?.scrollTo(0, 0)
+    setPlaces([])
+    setSelected('')
+    setUpdated('')
+    setResultLabel('等待搜索')
+    setRestaurant(null)
+    if (markers.current.length) map.current?.remove(markers.current)
+    markers.current = []
+  }
+
+  function focus(center: Center) {
+    pinned.current = center
+    setCenterName(center.name)
+    map.current?.setZoomAndCenter(16, center.point, true)
+  }
 
   const locate = () => {
-    if (!sdk.current || !map.current) return
+    if (!sdk.current || !map.current || busy) return
     const id = ++pending.current.id
     setBusy(true)
     setMessage('正在获取位置，请在浏览器中选择是否允许定位…')
@@ -92,54 +138,102 @@ export function NearbyMap() {
     geolocation.getCurrentPosition((status, result) => {
       if (pending.current.id !== id || !map.current) return
       setBusy(false)
-      if (status !== 'complete' || !result.position) { setMessage('未能获取位置。可检查定位权限，或输入城市、地址搜索。'); return }
-      map.current.setZoomAndCenter(15, result.position)
-      setArea(`定位获取时间 ${new Date().toLocaleTimeString()}${result.accuracy ? `，精度约 ${Math.round(result.accuracy)} 米` : '，精度未知'}`)
-      setMessage('已移到定位区域。点击“搜索此区域”查询周边；定位不代表持续跟踪。')
+      if (status !== 'complete' || !result?.position) { setMessage('未能获取位置，可输入地址选择搜索中心。'); return }
+      clearResults()
+      focus({ name: '我的位置', point: pointOf(result.position) })
+      setArea(`定位时间 ${new Date().toLocaleTimeString()}，${result.accuracy ? '精度约 ' + Math.round(result.accuracy) + ' 米' : '精度未知'}`)
+      if (meal) search('dish')
+      else setMessage('已定位，点击“搜索此区域”查询周边。')
     })
   }
 
-  const search = (nearby: boolean, nextCategory = category) => {
-    if (!sdk.current || !map.current) return
-    if (!nearby && !keyword.trim()) { setMessage('请输入城市、地址或地点名称。'); return }
-    if (nearby && map.current.getZoom() < 12) { setMessage('请先定位、搜索具体地址，或放大地图到街区后搜索此区域。'); return }
+  function selectPlace(place: Place, kind: SearchKind, resultCategory = category) {
+    if (!map.current || !sdk.current) return
+    const point = pointOf(place.location)
+    setSelected(place.id)
+    if (kind === 'address') {
+      focus({ name: place.name, point })
+      if (meal) search('dish')
+      else setMessage('已选中地点，点击分类查询周边。拖动地图可更换中心。')
+    } else {
+      // Previewing a result must not silently change the next query's origin.
+      map.current.setZoomAndCenter(16, point, true)
+      if (meal && (kind === 'dish' || resultCategory === 0)) setRestaurant(place)
+    }
+  }
+
+  function search(kind: SearchKind, nextCategory = category) {
+    const instance = map.current
+    const api = sdk.current
+    if (!api || !instance) return
+    const nearby = kind !== 'address'
+    const term = kind === 'dish' ? meal?.term : nearby ? '' : keyword.trim()
+    if (kind === 'dish' && !term) return
+    if (!nearby && !term) { setMessage('请输入城市、地址或地点名称。'); return }
+    if (nearby && !pinned.current && places.length) {
+      setMessage('请先在列表或地图上选中地点，或拖动地图指定区域。')
+      return
+    }
+    const center = nearby ? searchCenter(pinned.current, instance, moving.current) : null
+    if (nearby && !center) {
+      setMessage(moving.current ? '地图移动中，请停稳后再搜索。' : '请先选择地点、定位，或将地图放大到街区。')
+      return
+    }
+    if (!nearby) {
+      pinned.current = null
+      setCenterName('')
+    }
+    const index = kind === 'category' ? nextCategory : 0
+    const categoryInfo = CATEGORIES[index]
+    const label = kind === 'dish' ? term + '相关餐厅' : nearby ? categoryInfo.label : '地点搜索'
     const id = ++pending.current.id
+    window.clearTimeout(pending.current.timer)
+    setCategory(index)
+    setKind(kind)
+    clearResults()
     setBusy(true)
-    setPlaces([])
-    setSelected('')
-    setUpdated('')
-    map.current.remove(markers.current)
-    markers.current = []
     setMessage('正在查询高德地点数据…')
-    const service = new sdk.current.PlaceSearch({ pageSize: 10, ...(nearby ? { type: CATEGORIES[nextCategory].type } : {}) })
+    const service = new api.PlaceSearch({ pageSize: center ? 25 : 10, ...(center ? { type: categoryInfo.type } : {}) })
     const timeout = window.setTimeout(() => {
       if (pending.current.id === id) { pending.current.id++; setBusy(false); setMessage('地点查询超时，请重试。') }
     }, 15000)
     pending.current.timer = timeout
     const callback = (status: string, result: Parameters<typeof normalizePlaces>[0]) => {
       window.clearTimeout(timeout)
-      if (pending.current.id !== id || !sdk.current || !map.current) return
+      if (pending.current.id !== id || map.current !== instance) return
       setBusy(false)
-      if (status !== 'complete' && status !== 'no_data') { setMessage('高德地点查询失败。请检查服务权限、调用额度与网络后重试。'); return }
-      const found = normalizePlaces(result)
+      if (status !== 'complete' && status !== 'no_data') { setMessage('高德地点查询失败，请检查权限、额度与网络。'); return }
+      const raw = status === 'complete' ? normalizePlaces(result) : []
+      const found = center ? nearbyPlaces(raw, center, categoryInfo.type, term).slice(0, 10) : raw
       setPlaces(found)
-      setResultLabel(nearby ? CATEGORIES[nextCategory].label : '地点搜索')
+      setResultLabel(label)
       setUpdated(new Date().toLocaleTimeString())
-      setMessage(found.length ? `查询到 ${found.length} 个${nearby ? CATEGORIES[nextCategory].label + '地点' : '地点'}，点击列表可在地图中查看。` : '当前范围未查到匹配地点，可移动地图或修改关键词后重试。')
-      markers.current = found.map((place, index) => {
-        const marker = new sdk.current!.Marker({ position: place.location, title: place.name, content: `<span class="explore-marker">${index + 1}</span>`, offset: new sdk.current!.Pixel(-18, -18) })
-        marker.on('click', () => { setSelected(place.id); map.current?.setZoomAndCenter(16, place.location) })
+      setMessage(!found.length
+        ? kind === 'dish' ? '附近暂无相关结果，可点“全部餐饮”扩大品类。' : '未找到匹配地点，请更换关键词或区域。'
+        : center ? `找到 ${found.length} 个${label}，按直线距离排序。`
+          : meal ? `选一个地点，在附近找“${meal.term}”。` : '选一个地点作为周边搜索中心。')
+      markers.current = found.map((place, i) => {
+        const marker = new api.Marker({ position: place.location, title: place.name, content: `<span class="explore-marker">${i + 1}</span>`, offset: new api.Pixel(-18, -18) })
+        marker.on('click', () => { if (pending.current.id === id) selectPlace(place, kind, index) })
         return marker
       })
-      map.current.add(markers.current)
-      if (found.length) map.current.setFitView(markers.current)
-      setArea(nearby ? '本次结果：查询时地图中心周边 1.5 公里。移动地图后请重新查询。' : `本次搜索：${keyword.trim()}`)
+      if (found.length) {
+        instance.add(markers.current)
+        if (!center) instance.setFitView(markers.current, true)
+      }
+      if (center) {
+        pinned.current = center
+        setCenterName(center.name)
+        // Keep the chosen center fixed across category changes and result previews.
+        instance.setZoomAndCenter(15, center.point, true)
+        setArea(`本次查询以${center.name}为中心，半径 1.5 公里。`)
+      } else setArea(`本次搜索：${term}`)
     }
-    if (nearby) service.searchNearBy('', map.current.getCenter(), 1500, callback)
-    else service.search(keyword.trim(), callback)
+    if (center) service.searchNearBy(term ?? '', new api.LngLat(...center.point), RADIUS, callback)
+    else service.search(term!, callback)
   }
 
-  return <div className="explore-page">
+  return <div className={`explore-page${meal || expired ? ' dining-map' : ''}`}>
     <header className="explore-header">
       <Link to="/" className="explore-brand"><span className="explore-logo"><MapIcon name="pin" /></span><strong>工位地图<span>·</span></strong></Link>
       <span className="explore-tagline">好好吃饭，也出去走走</span>
@@ -156,24 +250,34 @@ export function NearbyMap() {
     <main className="explore-canvas">
       <div ref={container} className="explore-map" aria-label="高德地图" />
       <div className="explore-search-stack">
-        <form className="explore-search" onSubmit={event => { event.preventDefault(); search(false) }}>
+        <form className="explore-search" onSubmit={event => { event.preventDefault(); search('address') }}>
           <span className="explore-search-label"><MapIcon name="pin" />探索</span>
-          <MapIcon name="search" /><input aria-label="搜索地点" value={keyword} onChange={event => setKeyword(event.target.value)} placeholder="搜索城市、店名或地点" />
+          <MapIcon name="search" /><input aria-label="搜索地点" value={keyword} onChange={event => setKeyword(event.target.value)} placeholder={meal ? '先输入地址或地标' : '搜索城市、店名或地点'} />
           <button disabled={state !== 'ready' || busy} aria-label="搜索地点">搜索</button>
         </form>
-        <div className="explore-filters" aria-label="地点分类">{CATEGORIES.map((item, index) => <button key={item.label} className={category === index ? 'active' : ''} aria-pressed={category === index} disabled={state !== 'ready' || busy} onClick={() => { setCategory(index); search(true, index) }}><MapIcon name={item.icon} />{item.label}</button>)}</div>
+        {meal && <div className="dish-context">
+          <div><strong>{meal.label} · {meal.meal.name}</strong><Link to={`/meals#meal-${meal.slot}`}>返回餐单 ↗</Link></div>
+          <p title={profile?.dietaryNotes}>示例 ¥{meal.meal.price} · 日预算 ¥{profile?.dailyBudget} · {profile?.dietaryNotes || '无特殊忌口'}</p>
+          <p>按“{meal.term}”搜索，菜品、价格和忌口请到店核实。</p>
+        </div>}
+        {expired && <Link className="dish-context" to="/meals">餐单已变化，请返回重新选择 ↗</Link>}
+        <div className="explore-filters" aria-label="地点分类">{CATEGORIES.map((item, index) => <button key={item.label} className={kind === 'category' && category === index ? 'active' : ''} aria-pressed={kind === 'category' && category === index} disabled={state !== 'ready' || busy} onClick={() => search('category', index)}><MapIcon name={item.icon} />{item.label}</button>)}</div>
       </div>
-      <button className="explore-search-area" disabled={state !== 'ready' || busy} onClick={() => search(true)}><MapIcon name="search" />{busy ? '正在搜索…' : '搜索此区域'}</button>
+      <button className="explore-search-area" disabled={state !== 'ready' || busy} onClick={() => search(meal ? 'dish' : 'category')}><MapIcon name="search" />{busy ? '正在搜索…' : meal ? '附近找' + meal.term : '搜索此区域'}</button>
       <aside className="explore-results" aria-label="附近地点列表">
-        <div className="explore-panel-head"><p className="explore-kicker">就在你附近</p><div className="explore-title"><h1>附近有好去处<span>·</span></h1><span>1.5 km</span></div>
-          <div className="explore-position"><span><i />以地图中心为范围</span><button onClick={locate} disabled={state !== 'ready' || busy}>定位我的位置</button></div>
+        <div className="explore-panel-head"><p className="explore-kicker">就在你附近</p><div className="explore-title"><h1>{meal ? '找附近餐厅' : '附近有好去处'}<span>·</span></h1><span>1.5 km</span></div>
+          <div className="explore-position"><span><i />{centerName ? '中心 · ' + centerName : '以地图中心为范围'}</span><button onClick={locate} disabled={state !== 'ready' || busy}>定位我的位置</button></div>
           <p className="explore-message" role="status">{message}</p>
           {(state === 'setup' || state === 'error') && <button className="btn ghost sm" onClick={() => { setState('loading'); setMessage('正在重新连接…'); setAttempt(a => a + 1) }}>重新连接地图</button>}
         </div>
+        {meal && restaurant && <Link className="return-restaurant" to={`/meals#meal-${meal.slot}`}
+          state={{ restaurant: { name: restaurant.name, address: restaurant.address, day: meal.day, slot: meal.slot, dish: meal.meal.id } }}>
+          选「{restaurant.name}」返回餐单 ↗
+        </Link>}
         <div className="explore-result-count"><span>{places.length} 处发现</span><span>{resultLabel}</span></div>
-        <div className="explore-result-list">
+        <div className="explore-result-list" ref={results}>
           {!places.length && <div className="explore-empty"><MapIcon name="map" /><h2>{busy ? '寻找附近的好去处' : '从一个地点开始'}</h2><p>搜索城市、街道或店名，将地图移到想探索的位置，再搜索此区域。</p><span>餐厅 · 咖啡 · 公园 · 运动</span></div>}
-          {places.map((place, index) => <button className={`explore-place ${selected === place.id ? 'selected' : ''}`} key={place.id} onClick={() => { setSelected(place.id); map.current?.setZoomAndCenter(16, place.location) }}><div className="explore-place-meta"><span>地点 {String(index + 1).padStart(2, '0')}</span><span>高德地图</span></div><h2>{place.name}</h2><p><MapIcon name="pin" />{place.address || '暂无详细地址'}</p><div className="explore-place-bottom"><span>{selected === place.id ? '正在地图中查看' : '在地图中查看'}</span><span>↗</span></div></button>)}
+          {places.map((place, index) => <button className={`explore-place ${selected === place.id ? 'selected' : ''}`} key={place.id} onClick={() => selectPlace(place, kind)}><div className="explore-place-meta"><span>地点 {String(index + 1).padStart(2, '0')}{place.distanceMeters != null && ` · ${place.distanceMeters} 米`}</span><span>高德地图</span></div><h2>{place.name}</h2><p><MapIcon name="pin" />{place.address || '暂无详细地址'}</p><div className="explore-place-bottom"><span>{selected === place.id ? '正在地图中查看' : kind === 'address' && meal ? '选这里，查附近餐厅' : '在地图中查看'}</span><span>↗</span></div></button>)}
         </div>
         <footer className="explore-panel-footer"><span>✓ 高德地点数据</span><span>{updated ? `${updated} 更新` : '在线查询'}</span></footer>
       </aside>

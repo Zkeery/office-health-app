@@ -17,12 +17,12 @@ import { MealStatus } from '../components/MealStatus'
 import type { MealSlot } from '../types'
 
 export function Meals() {
-  const { profile } = useApp()
-  return <MealsForm key={`${profile?.dailyBudget}:${profile?.dietaryNotes}`} />
+  const { profile, todayMeals } = useApp()
+  return <MealsForm key={`${todayMeals?.date}:${profile?.dailyBudget}:${profile?.dietaryNotes}`} />
 }
 
 function MealsForm() {
-  const { profile, todayMeals, regenerateMeals, swapMeal, confirmMeal, showToast } = useApp()
+  const { profile, todayMeals, saveMealPlan, swapMeal, confirmMeal, showToast } = useApp()
   const [budget, setBudget] = useState(profile?.dailyBudget ?? 60)
   const [ratios, setRatios] = useState(() => {
     const saved = todayMeals?.rules?.ratios
@@ -36,12 +36,25 @@ function MealsForm() {
   const split = splitBudget(budget, ratios)
   const ratioSum = ratios.breakfast + ratios.lunch + ratios.dinner
 
-  const generate = () => {
+  const generate = (replace: boolean) => {
+    if (todayMeals && todayMeals.date !== todayISO()) {
+      showToast('日期已变化，请核对今日餐单后重试')
+      return
+    }
+    if (replace && todayMeals && SLOTS.every(slot => todayMeals.confirmed[slot])) {
+      showToast('三餐均已确认，没有可更换的餐次')
+      return
+    }
     if (!validBudget(budget) || !validRatios(ratios)) {
       showToast('预算需为 20–300 元，比例之和需为 100%')
       return
     }
-    const candidate = generateDayMeals(budget, ratios, note, todayISO(), todayMeals)
+    const candidate = generateDayMeals(budget, ratios, note, todayISO(), todayMeals, replace)
+    if (candidate === todayMeals) {
+      setGenerationError('当前预算和饮食要求下没有其他组合，原餐单和预算已保留。')
+      showToast('没有其他可选组合，未更换餐次')
+      return
+    }
     const problems = planIssues(candidate, budget, note)
     if (problems.length) {
       setGenerationError(problems.join(' '))
@@ -49,8 +62,8 @@ function MealsForm() {
       return
     }
     setGenerationError('')
-    regenerateMeals(budget, ratios)
-    showToast(SLOTS.every(slot => candidate.confirmed[slot]) ? '三餐均已确认，保留原用餐记录' : '三餐已生成，已保存预算；确认过的餐次保留')
+    saveMealPlan(candidate)
+    showToast(replace ? '已更换餐单，已确认餐次保留' : '已保存预算和餐单，已确认餐次保留')
   }
   const issues = planIssues(todayMeals, profile?.dailyBudget ?? 60, note)
 
@@ -113,10 +126,10 @@ function MealsForm() {
         </div>}
         {generationError && <p role="alert" className="err">{generationError}</p>}
         <div className="row gap wrap">
-          <button type="button" className="btn primary grow" onClick={generate} disabled={loading}>
+          <button type="button" className="btn primary grow" onClick={() => generate(false)} disabled={loading}>
             {loading ? '生成中…' : '生成今日三餐  ↗'}
           </button>
-          <button type="button" className="btn ghost" onClick={generate} disabled={loading || !todayMeals}>
+          <button type="button" className="btn ghost" onClick={() => generate(true)} disabled={loading || !todayMeals}>
             换未确认餐次
           </button>
         </div>
@@ -139,8 +152,8 @@ function MealsForm() {
                 meal={todayMeals[slot]}
                 blocked={issues.length > 0}
                 confirmed={!!todayMeals.confirmed[slot]}
-                onSwap={() => swapMeal(slot)}
-                onConfirm={() => confirmMeal(slot)}
+                onSwap={() => { setGenerationError(''); swapMeal(slot) }}
+                onConfirm={() => { setGenerationError(''); confirmMeal(slot) }}
               />
             ))}
           </div>
