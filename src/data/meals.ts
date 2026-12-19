@@ -95,7 +95,7 @@ export function minimumMealBudget(note: string, previous?: DayMealPlan | null, d
 export function planIssues(plan: DayMealPlan | null, budget: number, note: string): string[] {
   const issues: string[] = []
   if (!validBudget(budget)) issues.push('每日预算请输入 20–300 元。')
-  if (parseDiet(note).unsupported) issues.push('备注含暂不支持核验的要求，已暂停自动推荐。请在档案中确认并调整备注，或自行选择餐食。')
+  if (parseDiet(note).unsupported) issues.push('饮食备注中有暂不支持核验的要求，已暂停推荐。请在出餐页核对饮食要求。')
   if (!plan) return issues
   if (planTotal(plan) > budget) issues.push(`当前餐单预计 ¥${planTotal(plan)}，超过预算 ¥${budget}。已确认用餐保留为记录，请调整预算后重新生成未确认餐次。`)
   const conflicts = SLOTS.filter(slot => plan[slot] && !fitsDiet(plan[slot]!, note))
@@ -106,7 +106,7 @@ export function planIssues(plan: DayMealPlan | null, budget: number, note: strin
     else {
       issues.push(budget < minimum
         ? `当前预算不足以匹配示例三餐：最低需要 ¥${minimum}/天，还差 ¥${minimum - budget}。可调整预算或自行安排。`
-        : '当前餐单尚未完整，请点击“生成三餐”重新匹配。')
+        : '当前餐单尚未完整，请重新出餐。')
     }
   }
   return issues

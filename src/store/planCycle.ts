@@ -1,5 +1,6 @@
 import { EXERCISES } from '../data/exercises'
-import { addDaysISO, DEFAULT_RATIOS, generateDayMeals, todayISO } from '../data/meals'
+import { validRatios } from '../data/mealBudget'
+import { addDaysISO, DEFAULT_RATIOS, generateDayMeals, planIssues, todayISO } from '../data/meals'
 import { weekPlansFrom } from '../data/weekPlans'
 import type { AppPersisted, DayMealPlan, OnboardingProfile, PlanDay, WeekDayPlan } from '../types'
 import { rollDay } from './mealState'
@@ -94,6 +95,14 @@ export function updateSchedule(state: AppPersisted, profile: OnboardingProfile, 
     : todayMeals) }
   if (!cycle || date > cycle.days[6].date || !(food || motion || profile.takeoutFreq !== old.takeoutFreq)) return next
   return { ...next, cycle: { ...cycle, days: schedule(next, cycle.start, date, { food, motion, replan }, cycle.days) } }
+}
+
+// Commit the reviewed menu and its constraints together, without a second random draw.
+export function saveMenuDraft(state: AppPersisted, menu: DayMealPlan, displayed: DayMealPlan | null, date: string): AppPersisted {
+  const rules = menu.rules
+  if (!state.profile || !rules || menu.date !== date || state.todayMeals !== displayed ||
+      !validRatios(rules.ratios) || planIssues(menu, rules.budget, rules.note).length) return state
+  return updateSchedule(state, { ...state.profile, dailyBudget: rules.budget, dietaryNotes: rules.note }, date, menu)
 }
 
 export function swapExerciseState(state: AppPersisted, date: string, id: string, replacement: string): AppPersisted {

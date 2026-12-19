@@ -1,7 +1,7 @@
 import { StudioHeader } from '../components/StudioHeader'
 import { BudgetInput } from '../components/BudgetInput'
 import { Link } from 'react-router-dom'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { adjustRatio, MAX_RATIO, MIN_RATIO, splitBudget, validRatios } from '../data/mealBudget'
 import { useApp } from '../store/AppContext'
 import { MealCard } from '../components/MealCard'
@@ -11,6 +11,7 @@ import {
   minimumMealBudget,
   todayISO,
   SLOTS,
+  parseDiet,
   planIssues,
   validBudget,
 } from '../data/meals'
@@ -30,15 +31,32 @@ function MealsForm() {
     return saved && validRatios(saved) ? saved : DEFAULT_RATIOS
   })
   const savedRatios = todayMeals?.rules?.ratios ?? DEFAULT_RATIOS
-  const hasDraft = budget !== (profile?.dailyBudget ?? 60) || SLOTS.some(slot => ratios[slot] !== savedRatios[slot])
-  const [editing, setEditing] = useState(!todayMeals)
-  const loading = false
-  const note = profile?.dietaryNotes ?? ''
+  const savedNote = profile?.dietaryNotes ?? ''
+  const [draftNote, setDraftNote] = useState(savedNote)
+  const note = draftNote.trim()
+  const diet = parseDiet(note)
+  const restrictions = [diet.vegan ? '纯素' : diet.vegetarian ? '蛋奶素' : '', diet.noSpicy && '不吃辣'].filter(Boolean)
+  const hasDraft = note !== savedNote || budget !== (profile?.dailyBudget ?? 60) ||
+    SLOTS.some(slot => ratios[slot] !== savedRatios[slot])
+  const issues = planIssues(todayMeals, profile?.dailyBudget ?? 60, savedNote)
+  const [editing, setEditing] = useState(!todayMeals || issues.length > 0)
+  const settings = useRef<HTMLElement>(null)
   const minimum = minimumMealBudget(note, todayMeals)
   const [generationError, setGenerationError] = useState('')
 
   const split = splitBudget(budget, ratios)
   const ratioSum = ratios.breakfast + ratios.lunch + ratios.dinner
+
+  const showIssue = (message: string, field: 'text' | 'number') => {
+    setEditing(true)
+    setGenerationError(message)
+    showToast(message)
+    requestAnimationFrame(() => {
+      const input = settings.current?.querySelector<HTMLInputElement>('input[type="' + field + '"]')
+      input?.focus({ preventScroll: true })
+      input?.scrollIntoView({ block: 'center' })
+    })
+  }
 
   const generate = (replace: boolean) => {
     if (todayMeals && todayMeals.date !== todayISO()) {
@@ -49,8 +67,12 @@ function MealsForm() {
       showToast('三餐均已确认，没有可更换的餐次')
       return
     }
+    if (diet.unsupported) {
+      showIssue('还有无法核验的饮食要求，原备注和餐单未改动。', 'text')
+      return
+    }
     if (!validBudget(budget) || !validRatios(ratios)) {
-      showToast('预算需为 20–300 元，比例之和需为 100%')
+      showIssue('预算需为 20–300 元，比例之和需为 100%', 'number')
       return
     }
     const candidate = generateDayMeals(budget, ratios, note, todayISO(), todayMeals, replace)
@@ -61,16 +83,15 @@ function MealsForm() {
     }
     const problems = planIssues(candidate, budget, note)
     if (problems.length) {
-      setGenerationError(problems.join(' '))
-      showToast('未生成三餐，原餐单和预算已保留')
+      showIssue(problems.join(' '), minimum !== null && budget < minimum ? 'number' : 'text')
       return
     }
     setGenerationError('')
     saveMealPlan(candidate)
     setEditing(false)
-    showToast(replace ? '已更换餐单，已确认餐次保留' : '预算和餐单已保存，已确认餐次保留')
+    showToast(hasDraft ? '已保存预算和偏好，更新了剩余餐单' : '今日餐单已更新，已确认餐次保留')
+    requestAnimationFrame(() => document.getElementById('meal-results')?.scrollIntoView({ block: 'start' }))
   }
-  const issues = planIssues(todayMeals, profile?.dailyBudget ?? 60, note)
 
   return (
     <div className="page meals-redesign">
@@ -80,8 +101,20 @@ function MealsForm() {
       <button type="button" className="budget-toggle" aria-expanded={editing} aria-controls="budget-settings" onClick={() => setEditing(!editing)}>
         <strong>预算与偏好 · ¥{profile?.dailyBudget ?? 60} / 天</strong><span>{editing ? '收起' : hasDraft ? '有修改未保存' : '调整'}</span>
       </button>
-      <section className="card meals-budget-panel" id="budget-settings" data-editing={editing}>
-        <div className="budget-panel-heading"><div><h2>预算与偏好</h2><p>{hasDraft ? '有修改未保存，找店仍按原预算' : '新预算和比例将用于本期剩余餐单'}</p></div></div>
+      <section ref={settings} className="card meals-budget-panel" id="budget-settings" data-editing={editing}>
+        <div className="budget-panel-heading"><div><h2>预算与偏好</h2><p>{hasDraft ? '尚未保存，原档案和餐单不变' : '保存后同步档案和本期剩余餐单'}</p></div></div>
+        <div className="diet-editor">
+          <label className="field">
+            <span className="field-label">饮食要求</span>
+            <input type="text" value={draftNote} placeholder="例如：素食、不吃辣" aria-invalid={diet.unsupported}
+              aria-describedby="diet-feedback" onChange={e => { setDraftNote(e.target.value); setGenerationError('') }} />
+          </label>
+          <p id="diet-feedback" role="status" className={diet.unsupported ? 'err' : 'hint'}>
+            {diet.unsupported ? '有要求无法核验，暂时不能推荐三餐。当前支持素食（蛋奶素）、纯素、不吃辣，可组合填写。请保留必要忌口。'
+              : restrictions.length ? '将按' + restrictions.join('、') + '筛选示例菜品。' : '未设置饮食限制。可填写素食、纯素、不吃辣。'}
+          </p>
+          {draftNote !== savedNote && <button className="link" type="button" onClick={() => { setDraftNote(savedNote); setGenerationError('') }}>恢复原备注</button>}
+        </div>
         <label className="field">
           <span className="field-label">每日餐饮预算 <span className="budget-unit">元 / 天</span></span>
           <div className="budget-wrap">
@@ -89,11 +122,11 @@ function MealsForm() {
           </div>
         </label>
 
-        <div className="ratio-block">
-          <div className="ratio-block-title">
+        <details className="ratio-block" open={!issues.length}>
+          <summary className="ratio-block-title">
             <span>三餐分配</span>
             <span className={`hint ${ratioSum === 100 ? '' : 'err'}`}>合计 {ratioSum}%</span>
-          </div>
+          </summary>
           {(['breakfast', 'lunch', 'dinner'] as MealSlot[]).map((slot) => (
             <div key={slot} className="ratio-row">
               <span className="meal-tag">
@@ -107,6 +140,7 @@ function MealsForm() {
                 value={ratios[slot]}
                 onChange={(e) => {
                   const value = Number(e.target.value)
+                  setGenerationError('')
                   setRatios(current => adjustRatio(current, slot, value))
                 }}
               />
@@ -116,35 +150,33 @@ function MealsForm() {
               </div>
             </div>
           ))}
-        </div>
-
-        <div className="diet-preference"><span>饮食偏好</span><strong>{note || '无特殊要求'}</strong><Link to="/me">修改 ↗</Link></div>
-        <p className="hint budget-save-note">找店按已保存的分配额和当天剩余预算取较小值。重新生成会清除未确认的备选餐厅。</p>
+          <p className="hint budget-save-note">找店按已保存的分配额和当天剩余预算取较小值。</p>
+        </details>
+        {todayMeals && SLOTS.some(slot => todayMeals.restaurants?.[slot] && !todayMeals.confirmed[slot]) &&
+          <p className="hint budget-save-note">重新生成会清除未确认的备选餐厅。</p>}
         {minimum !== null && budget < minimum && <div role="status" className="summary-box">
           <p>当前示例菜单最低需要 ¥{minimum}/天，比输入预算多 ¥{minimum - budget}。这是菜单匹配限制。</p>
           {minimum <= 300 && <button type="button" className="btn ghost sm" onClick={() => { setBudget(minimum); setGenerationError('') }}>填入最低预算 ¥{minimum}</button>}
-          <p className="hint">填入后点击“生成三餐”才会保存预算。也可保留当前预算，在高德地图查找餐厅并自行核实价格。</p>
+          <p className="hint">填入后需保存并生成三餐，预算才会更新。也可保留当前预算，在高德地图查找餐厅并自行核实价格。</p>
         </div>}
         {generationError && <p role="alert" className="err">{generationError}</p>}
         <div className="row gap wrap">
-          <button type="button" className="btn primary grow" onClick={() => generate(false)} disabled={loading}>
-            {loading ? '生成中…' : '生成今日三餐'}
+          <button type="button" className="btn primary grow" onClick={() => generate(false)}>
+            {hasDraft ? '保存并生成三餐' : '生成今日三餐'}
           </button>
-          <button type="button" className="btn ghost" onClick={() => generate(true)} disabled={loading || !todayMeals}>
+          {todayMeals && !issues.length && !hasDraft && <button type="button" className="btn ghost" onClick={() => generate(true)}>
             换未确认餐次
-          </button>
+          </button>}
         </div>
       </section>
 
-      <div className="meals-menu-panel">
-      <MealStatus />
+      <div className="meals-menu-panel" id="meal-results">
+      <MealStatus onRetry={() => generate(false)} hasDraft={hasDraft} />
       <section className="section">
         <div className="section-head">
           <h2>三餐安排</h2><span className="menu-example-label">示例菜单</span>
         </div>
-        {!todayMeals && !loading && <div className="empty-card">输入预算后点击生成</div>}
-        {loading && <div className="empty-card">正在匹配菜品…</div>}
-        {todayMeals && !loading && (
+        {todayMeals && SLOTS.some(slot => todayMeals[slot]) ? (
           <div className="stack">
             {(['breakfast', 'lunch', 'dinner'] as MealSlot[]).map((slot) => (
               <MealCard
@@ -158,7 +190,7 @@ function MealsForm() {
               />
             ))}
           </div>
-        )}
+        ) : <p className="empty-card">核对饮食要求和预算后，在这里查看早餐、午餐和晚餐。</p>}
       </section>
       <Link to="/map" className="meal-map-link"><span className="meal-map-icon">↗</span><span><strong>去附近，发现好味道</strong><small>打开高德地图，探索真实餐厅</small></span><span>→</span></Link>
       </div>

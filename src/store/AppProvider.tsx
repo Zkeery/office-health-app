@@ -3,7 +3,7 @@ import type { AppPersisted, DayMealPlan, CheckInRecord, MealSlot, OnboardingProf
 import { EXERCISES } from '../data/exercises'
 import { addDaysISO, todayISO } from '../data/meals'
 import { recordCheckIn } from './checkIn'
-import { startCycle, swapExerciseState, syncDay, updateSchedule, visibleWeek } from './planCycle'
+import { saveMenuDraft, startCycle, swapExerciseState, syncDay, updateSchedule, visibleWeek } from './planCycle'
 import { chooseRestaurantState, matchesDisplayedMeal, confirmMealState, swapMealState } from './mealState'
 import { AppContext, type AppContextValue, type ToastFn } from './AppContext'
 import { DEFAULT_STATE, STORAGE_KEY, readState, reconcileState, saveState } from './storage'
@@ -95,12 +95,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     showToast('已更新档案和剩余安排，完成记录已保留')
   }, [showToast])
 
-  // Save the exact combination validated by the form, without another random draw.
   const saveMealPlan = (plan: DayMealPlan) => {
-    setState(s => {
-      if (!s.profile || !plan.rules || plan.date !== todayISO() || s.todayMeals !== state.todayMeals) return s
-      return updateSchedule(s, { ...s.profile, dailyBudget: plan.rules.budget }, plan.date, plan)
-    })
+    setState(s => saveMenuDraft(s, plan, state.todayMeals, todayISO()))
   }
 
   const displayed = state.todayMeals

@@ -88,8 +88,15 @@
 .budget-toggle { display:none }
 .meals-menu-panel, .meals-budget-panel { min-width:0 }
 .studio-shell .budget-panel-heading h2 { font-size:20px }
-.studio-shell .meals-budget-panel :is(.field-label,.ratio-block-title,.budget-save-note,.diet-preference,.btn.ghost,.err) { font-size:13px; color:var(--muted) }
-.studio-shell .meals-budget-panel .err { color:var(--danger) }
+.studio-shell .meals-budget-panel :is(.field-label,.ratio-block-title,.budget-save-note,.btn.ghost,.err) { font-size:13px; color:var(--muted) }
+.studio-shell .meals-redesign .err { color:var(--danger); font-size:13px; line-height:1.55 }
+.diet-editor,.meal-recovery { display:grid; gap:8px; margin-block:12px; overflow-wrap:anywhere }
+.diet-editor .field input { font-size:16px; font-weight:400; min-width:0 }
+.diet-editor .field input[aria-invalid=true] { border-color:var(--danger) }
+.diet-editor .hint,.meal-recovery p { font-size:13px; line-height:1.55; margin:0 }
+.diet-editor button,.meal-recovery .btn { justify-self:start }
+.studio-shell .budget-panel-heading { margin-bottom:14px }
+.studio-shell .budget-panel-heading p { font-size:13px; color:var(--muted) }
 .studio-shell .meals-budget-panel .btn.ghost { padding:10px }
 @media(max-width:1000px) {
   .studio-shell .phone-topbar { padding-inline:22px; gap:10px }
@@ -173,4 +180,13 @@ details.cycle-review:not([open]) { display:block }
   .date-strip button { font-size:12px; border-radius:11px }
   .date-strip strong { font-size:17px }
   .studio-shell .day-sheet { padding:16px }
+}
+.meals-redesign details.ratio-block { margin:16px 0 }
+.meals-redesign .ratio-block-title { cursor:pointer; align-items:center; gap:8px }
+.meals-redesign .ratio-block-title .hint { margin-left:auto; font-size:12px; color:var(--muted) }
+.meals-redesign .ratio-block-title::after { content:'▸' }
+.meals-redesign details[open] .ratio-block-title::after { content:'▾' }
+@media(max-width:760px) {
+  .meals-budget-panel .budget-panel-heading h2 { display:none }
+  .studio-shell .meals-budget-panel .budget-wrap { padding:8px 12px }
 }

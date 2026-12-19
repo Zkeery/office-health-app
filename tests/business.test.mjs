@@ -396,7 +396,7 @@ test('有餐单时手机预算默认折叠，三餐找店和确认入口仍可�
   assert.match(renderWorkspace(Meals, '/meals', { todayMeals: null }), /aria-expanded="true" aria-controls="budget-settings"/)
 })
 
-const { syncDay, startCycle, swapExerciseState, updateSchedule, visibleWeek, review } = await import('../src/store/planCycle.ts')
+const { syncDay, startCycle, swapExerciseState, updateSchedule, visibleWeek, review, saveMenuDraft } = await import('../src/store/planCycle.ts')
 const { reconcileState } = await import('../src/store/storage.ts')
 const { addDaysISO } = await import('../src/data/meals.ts')
 const cycleState = (options = {}) => syncDay({ ...state(), completedExercises: {}, checkIns: [],
@@ -550,4 +550,62 @@ test('上期回顾和更早记录可以查到已完成项目，没打卡不显�
   assert.match(html,/更早的记录/)
   assert.match(html,/暂无反馈/)
   assert.ok(html.includes(a.todayMeals.lunch.name))
+})
+
+test('无法核验的备注直接展开出餐编辑器，重试是按钮，空餐单不报零元', () => {
+  const initial = cycleState({ dietaryNotes:'不吃香菜' })
+  const html = renderWorkspace(Meals,'/meals',initial)
+  assert.match(html,/aria-expanded="true" aria-controls="budget-settings"/)
+  assert.match(html,/aria-invalid="true" aria-describedby="diet-feedback"/)
+  assert.match(html,/<button[^>]*>重新出餐<\/button>/)
+  assert.doesNotMatch(html,/<a [^>]*>重新出餐|暂无符合当前条件的推荐|<strong>¥0<\/strong>/)
+  assert.match(html,/待生成/)
+  assert.match(renderWorkspace(Home,'/',initial),/href="\/meals"[^>]*>核对要求并出餐/)
+})
+
+test('出餐页核对档案后一次保存实际三餐，剩余日期采用新备注和预算', () => {
+  const before = cycleState({ dietaryNotes:'不吃香菜' })
+  const draft = generateDayMeals(52,DEFAULT_RATIOS,'素食、不吃辣',date,before.todayMeals)
+  assert.equal(before.profile.dietaryNotes,'不吃香菜')
+  assert.equal(before.todayMeals.lunch,null)
+  const next = saveMenuDraft(before,draft,before.todayMeals,date)
+  assert.equal(next.profile.dietaryNotes,'素食、不吃辣')
+  assert.equal(next.profile.dailyBudget,52)
+  assert.equal(next.todayMeals,draft)
+  for(const menu of [draft,...next.cycle.days.slice(1).map(day=>day.menu)]) {
+    assert.deepEqual(planIssues(menu,52,'素食、不吃辣'),[])
+    assert.ok(SLOTS.every(slot=>menu[slot] && fitsDiet(menu[slot],'素食、不吃辣')))
+    assert.equal(menu.rules.budget,52)
+    assert.equal(menu.rules.note,'素食、不吃辣')
+  }
+  const page = renderWorkspace(Meals,'/meals',next)
+  assert.equal(page.match(/class="meal-name"/g)?.length,3)
+  assert.doesNotMatch(page,/重新出餐|待生成/)
+})
+
+test('未核验忌口、预算不足、跨日和过期草稿都不覆盖档案与已保存餐单', () => {
+  const before = cycleState({dietaryNotes:'不吃辣'})
+  const current = before.todayMeals
+  for (const [budget,note] of [[80,'不吃香菜'],[20,'不吃辣'],[60,'纯素、花生过敏']]) {
+    const draft = generateDayMeals(budget,DEFAULT_RATIOS,note,date,current)
+    assert.equal(saveMenuDraft(before,draft,current,date),before)
+  }
+  const valid = generateDayMeals(80,DEFAULT_RATIOS,'纯素',date,current)
+  assert.equal(saveMenuDraft(before,valid,current,addDaysISO(date,1)),before)
+  assert.equal(saveMenuDraft(before,valid,{...current},date),before)
+})
+
+test('出餐页修改要求后不重置已确认餐厅、积分和打卡', () => {
+  const initial = cycleState({dietaryNotes:'纯素'})
+  const selected = {...initial, todayMeals:{...initial.todayMeals,restaurants:{lunch:{id:'fixture'}}}}
+  const confirmed = confirmMealState(selected,'lunch',date)
+  const before = recordCheckIn(confirmed,{date,ate:true,moved:false,energy:3},date)
+  const draft = generateDayMeals(75,DEFAULT_RATIOS,'不吃辣',date,before.todayMeals)
+  const next = saveMenuDraft(before,draft,before.todayMeals,date)
+  assert.equal(next.profile.dietaryNotes,'不吃辣')
+  assert.equal(next.todayMeals.lunch,before.todayMeals.lunch)
+  assert.equal(next.todayMeals.confirmed.lunch,true)
+  assert.deepEqual(next.todayMeals.restaurants,before.todayMeals.restaurants)
+  assert.equal(next.points,before.points)
+  assert.equal(next.checkIns,before.checkIns)
 })
