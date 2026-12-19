@@ -25,7 +25,7 @@ registerHooks({
     return next(url, context)
   },
 })
-const { generateDayMeals, DEFAULT_RATIOS, SLOTS, planTotal, parseDiet, planIssues, MEAL_CATALOG, fitsDiet, minimumMealBudget } = await import('../src/data/meals.ts')
+const { generateDayMeals, DEFAULT_RATIOS, SLOTS, planTotal, parseDiet, mealProfile, planIssues, MEAL_CATALOG, fitsDiet, minimumMealBudget } = await import('../src/data/meals.ts')
 const { regenerate, rollDay, confirmMealState, swapMealState } = await import('../src/store/mealState.ts')
 const { EXERCISES } = await import('../src/data/exercises.ts')
 const date = '2026-09-09'
@@ -671,4 +671,78 @@ test('旧版空餐单首次加载按原预算补回今天和后续日期，不�
     const blocked = cycleState(inputs)
     assert.equal(restoreSchedule(blocked,date),blocked)
   }
+})
+
+test('超预算时只提示精确差额，不输出超额餐单或自动变更已保存预算', () => {
+  const budget = 25.99
+  const a = cycleState({dailyBudget:budget,dietaryNotes:'吃辣'})
+  const displayed = planIssues(a.todayMeals,budget,'吃辣')
+  assert.ok(displayed.some(text=>text.includes('还差 ¥0.01。')))
+  assert.equal(a.profile.dailyBudget,budget)
+  assert.ok([a.todayMeals,...a.cycle.days.slice(1).map(day=>day.menu)].every(m=>SLOTS.every(s=>!m[s])))
+  assert.equal(restoreSchedule(a,date),a)
+})
+
+test('预算不够时只提供明确接受和拒绝，条件不可核验时不提议加价', () => {
+  const low = cycleState({dailyBudget:20})
+  const html = renderWorkspace(Meals,'/meals',low)
+  assert.match(html,/最低估算 <strong>¥26<\/strong>，还差 ¥6/)
+  assert.match(html,/接受 ¥26 并生成今日三餐/)
+  assert.match(html,/不接受，暂不生成/)
+  assert.match(html,/未评估营养均衡/)
+  assert.doesNotMatch(html,/>生成今日三餐<|>重新出餐<|填入最低预算/)
+  const unknown = cycleState({dailyBudget:20,dietaryNotes:'花生过敏'})
+  assert.doesNotMatch(renderWorkspace(Meals,'/meals',unknown),/接受 ¥/)
+})
+
+test('确认最低估算只影响当天，可记录与选店，刷新及重排不改档案，次日恢复', () => {
+  const a = cycleState({dailyBudget:20,dietaryNotes:'吃辣'})
+  const ratios = {breakfast:25,lunch:35,dinner:40}
+  const offer = generateDayMeals(26,ratios,'不吃辣',date,a.todayMeals)
+  const menu = {...offer,todayOnly:{requested:20,usualRatios:ratios}}
+  const b = saveMenuDraft(a,menu,a.todayMeals,date)
+  assert.equal(b.profile,a.profile)
+  assert.equal(b.cycle,a.cycle)
+  assert.equal(b.points,a.points)
+  assert.deepEqual(b.todayMeals.todayOnly.usualRatios,DEFAULT_RATIOS)
+  assert.equal(mealProfile(b.profile,b.todayMeals).dailyBudget,26)
+  assert.equal(mealProfile(b.profile,b.todayMeals).dietaryNotes,'不吃辣')
+  assert.equal(b.profile.dietaryNotes,'吃辣')
+  assert.deepEqual(restoreSchedule(JSON.parse(JSON.stringify(b)),date),b)
+  assert.match(renderWorkspace(Meals,'/meals',b),/今日临时预算/)
+  const chosen = chooseRestaurantState(b,'lunch',{...shop,cost:9},b.todayMeals,date)
+  assert.equal(chosen.todayMeals.restaurants.lunch.id,shop.id)
+  const confirmed = confirmMealState(chosen,'lunch',date)
+  assert.equal(confirmed.points,b.points+10)
+  assert.equal(confirmMealState(confirmed,'lunch',date),confirmed)
+  const planned = updateSchedule(confirmed,confirmed.profile,date,undefined,true)
+  assert.equal(planned.todayMeals,confirmed.todayMeals)
+  assert.equal(planned.cycle.days[1].menu.rules.budget,20)
+  assert.deepEqual(planned.cycle.days[1].menu.rules.ratios,DEFAULT_RATIOS)
+  for (const delta of [1,8]) {
+    const next = syncDay(planned,addDaysISO(date,delta))
+    assert.equal(next.todayMeals.todayOnly,undefined)
+    assert.deepEqual(next.todayMeals.rules,{budget:20,note:'吃辣',ratios:DEFAULT_RATIOS})
+    assert.equal(next.todayMeals.lunch,null)
+    assert.equal(next.mealHistory[0],confirmed.todayMeals)
+  }
+})
+
+test('最低估价计入已确认商家，拒绝过期、超出最低价或未达最低价的临时提案', () => {
+  const a = cycleState({dailyBudget:70})
+  const before = {...a,todayMeals:{...a.todayMeals,confirmed:{lunch:true},restaurants:{lunch:{...shop,cost:34.5}}}}
+  const minimum = minimumMealBudget('',before.todayMeals,date)
+  assert.equal(minimum,50.5)
+  const offer = budget => ({...generateDayMeals(budget,DEFAULT_RATIOS,'',date,before.todayMeals),
+    todayOnly:{requested:30,usualRatios:DEFAULT_RATIOS}})
+  for(const amount of [50,51]) assert.equal(saveMenuDraft(before,offer(amount),before.todayMeals,date),before)
+  const menu = offer(minimum)
+  assert.equal(saveMenuDraft(before,menu,before.todayMeals,addDaysISO(date,1)),before)
+  assert.equal(saveMenuDraft(before,menu,{...before.todayMeals},date),before)
+  const after = saveMenuDraft(before,menu,before.todayMeals,date)
+  assert.equal(after.todayMeals.lunch,before.todayMeals.lunch)
+  assert.equal(after.todayMeals.restaurants.lunch.cost,34.5)
+  assert.equal(planTotal(after.todayMeals),50.5)
+  assert.equal(after.profile,before.profile)
+  assert.equal(after.cycle,before.cycle)
 })

@@ -7,14 +7,14 @@ import { useApp } from '../store/AppContext'
 import { MealCard } from '../components/MealCard'
 import { CheckInModal } from '../components/CheckInModal'
 import { getExercise } from '../data/exercises'
-import { todayISO, planIssues } from '../data/meals'
+import { todayISO, planIssues, mealProfile } from '../data/meals'
 import { MealStatus } from '../components/MealStatus'
 import type { MealSlot } from '../types'
 
 export function Home() {
   const {
     isMember,
-    profile,
+    profile: saved,
     todayMeals,
     ensureTodayMeals,
     confirmMeal,
@@ -24,6 +24,7 @@ export function Home() {
     todayCompletedExercises,
     checkIns,
   } = useApp()
+  const profile = mealProfile(saved, todayMeals)
   const [checkOpen, setCheckOpen] = useState(false)
   const checkedToday = checkIns.some((c) => c.date === todayISO())
 

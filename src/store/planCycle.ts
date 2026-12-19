@@ -1,6 +1,6 @@
 import { EXERCISES } from '../data/exercises'
 import { validRatios } from '../data/mealBudget'
-import { addDaysISO, DEFAULT_RATIOS, generateDayMeals, planIssues, SLOTS, todayISO } from '../data/meals'
+import { addDaysISO, DEFAULT_RATIOS, generateDayMeals, minimumMealBudget, planIssues, SLOTS, todayISO, usualRatios, validBudget } from '../data/meals'
 import { weekPlansFrom } from '../data/weekPlans'
 import type { AppPersisted, DayMealPlan, OnboardingProfile, PlanDay, WeekDayPlan } from '../types'
 import { rollDay } from './mealState'
@@ -53,7 +53,7 @@ function motions(profile: OnboardingProfile, index: number, date: string, comple
 function schedule(state: AppPersisted, start: string, date: string, changes: { food: boolean; motion: boolean; replan?: boolean }, previous?: PlanDay[]) {
   const profile = state.profile!
   const tips = reminders[profile.takeoutFreq] ?? reminders['偶尔']
-  const ratios = state.todayMeals?.rules?.ratios ?? DEFAULT_RATIOS
+  const ratios = usualRatios(state.todayMeals)
   return weekPlansFrom(start).map(({ date: day, dietFocus, exerciseIds: legacyIds }, i): PlanDay => {
     const old = previous?.[i]
     if (old && day < date) return old
@@ -116,10 +116,11 @@ export function updateSchedule(state: AppPersisted, profile: OnboardingProfile, 
   const { cycle, todayMeals, profile: old } = current
   if (!old || (savedMenu && savedMenu.date !== date)) return current
   const food = replan || profile.dailyBudget !== old.dailyBudget || profile.dietaryNotes !== old.dietaryNotes ||
-    (!!savedMenu && JSON.stringify(savedMenu.rules?.ratios) !== JSON.stringify(todayMeals?.rules?.ratios))
+    (!!savedMenu && JSON.stringify(savedMenu.rules?.ratios) !== JSON.stringify(usualRatios(todayMeals)))
   const motion = replan || old.sitHours !== profile.sitHours || (profile.exercisePreference ?? '均衡') !== (old.exercisePreference ?? '均衡')
-  const next = { ...current, profile, todayMeals: savedMenu ?? (food
-    ? generateDayMeals(profile.dailyBudget, todayMeals?.rules?.ratios ?? DEFAULT_RATIOS, profile.dietaryNotes, date, todayMeals, replan)
+  const keepException = replan && todayMeals?.todayOnly && todayMeals.rules
+  const next = { ...current, profile, todayMeals: savedMenu ?? (food && !keepException
+    ? generateDayMeals(profile.dailyBudget, usualRatios(todayMeals), profile.dietaryNotes, date, todayMeals, replan)
     : todayMeals) }
   if (!cycle || date > cycle.days[6].date || !(food || motion || profile.takeoutFreq !== old.takeoutFreq)) return next
   return { ...next, cycle: { ...cycle, days: schedule(next, cycle.start, date, { food, motion, replan }, cycle.days) } }
@@ -130,6 +131,14 @@ export function saveMenuDraft(state: AppPersisted, menu: DayMealPlan, displayed:
   const rules = menu.rules
   if (!state.profile || !rules || menu.date !== date || state.todayMeals !== displayed ||
       !validRatios(rules.ratios) || planIssues(menu, rules.budget, rules.note).length) return state
+  if (menu.todayOnly) {
+    const { requested } = menu.todayOnly
+    const alreadyAccepted = displayed?.todayOnly?.requested === requested &&
+      displayed.rules?.budget === rules.budget && displayed.rules.note === rules.note
+    if (!validBudget(requested) || rules.budget <= requested ||
+        (!alreadyAccepted && rules.budget !== minimumMealBudget(rules.note, displayed, date))) return state
+    return { ...state, todayMeals: { ...menu, todayOnly: { requested, usualRatios: usualRatios(displayed) } } }
+  }
   return updateSchedule(state, { ...state.profile, dailyBudget: rules.budget, dietaryNotes: rules.note }, date, menu)
 }
 

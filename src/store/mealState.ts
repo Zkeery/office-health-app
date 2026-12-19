@@ -2,7 +2,7 @@ import { mealLimit } from '../data/mealSearch'
 import type { Restaurant } from '../data/dining'
 import type { AppPersisted, MealSlot } from '../types'
 import { validRatios } from '../data/mealBudget'
-import { DEFAULT_RATIOS, generateDayMeals, planIssues, swapOneMeal, todayISO, validBudget } from '../data/meals'
+import { DEFAULT_RATIOS, generateDayMeals, mealProfile, planIssues, usualRatios, swapOneMeal, todayISO, validBudget } from '../data/meals'
 
 export function rollDay(state: AppPersisted, date = todayISO()): AppPersisted {
   if (!state.onboarded || state.todayMeals?.date === date) return state
@@ -17,7 +17,7 @@ export function rollDay(state: AppPersisted, date = todayISO()): AppPersisted {
     ...(cycle && { cycle: { ...cycle, days: cycle.days.map(day => day.date <= date && day.menu
       ? { date: day.date, exerciseIds: day.exerciseIds, dietFocus: day.dietFocus } : day) } }),
     mealHistory: state.todayMeals ? [...archived, state.todayMeals] : archived,
-    todayMeals: recorded ?? scheduled ?? generateDayMeals(state.profile?.dailyBudget ?? 60, state.todayMeals?.rules?.ratios ?? DEFAULT_RATIOS, state.profile?.dietaryNotes ?? '', date),
+    todayMeals: recorded ?? scheduled ?? generateDayMeals(state.profile?.dailyBudget ?? 60, usualRatios(state.todayMeals), state.profile?.dietaryNotes ?? '', date),
   }
 }
 
@@ -42,14 +42,16 @@ export function matchesDisplayedMeal(state: AppPersisted, slot: MealSlot, date: 
 export function confirmMealState(state: AppPersisted, slot: MealSlot, date = todayISO(), displayed = state.todayMeals): AppPersisted {
   if (!matchesDisplayedMeal(state, slot, date, displayed)) return rollDay(state, date)
   const plan = state.todayMeals
-  if (!plan?.[slot] || plan.confirmed[slot] || planIssues(plan, state.profile?.dailyBudget ?? 60, state.profile?.dietaryNotes ?? '').length) return state
+  const profile = mealProfile(state.profile, plan)
+  if (!plan?.[slot] || plan.confirmed[slot] || planIssues(plan, profile?.dailyBudget ?? 60, profile?.dietaryNotes ?? '').length) return state
   return { ...state, points: state.points + 10 * (state.isMember ? 2 : 1), todayMeals: { ...plan, confirmed: { ...plan.confirmed, [slot]: true } } }
 }
 
 export function swapMealState(state: AppPersisted, slot: MealSlot, date = todayISO(), displayed = state.todayMeals): AppPersisted {
   if (!matchesDisplayedMeal(state, slot, date, displayed)) return rollDay(state, date)
   if (!state.todayMeals) return state
-  const next = swapOneMeal(state.todayMeals, slot, state.profile?.dailyBudget ?? 60, state.profile?.dietaryNotes ?? '')
+  const profile = mealProfile(state.profile, state.todayMeals)
+  const next = swapOneMeal(state.todayMeals, slot, profile?.dailyBudget ?? 60, profile?.dietaryNotes ?? '')
   if (!next) return state
   const restaurants = { ...state.todayMeals.restaurants }
   delete restaurants[slot]
@@ -59,8 +61,9 @@ export function swapMealState(state: AppPersisted, slot: MealSlot, date = todayI
 export function chooseRestaurantState(state: AppPersisted, slot: MealSlot, choice: Restaurant | null, displayed: AppPersisted['todayMeals'], date = todayISO()): AppPersisted {
   const plan = state.todayMeals
   if (!plan || plan !== displayed || !matchesDisplayedMeal(state, slot, date, displayed) || plan.confirmed[slot]) return state
-  if (choice && (!state.profile || planIssues(plan, state.profile.dailyBudget, state.profile.dietaryNotes).length ||
-      (choice.cost !== null && (!Number.isFinite(choice.cost) || choice.cost <= 0 || choice.cost > mealLimit(plan, slot, state.profile.dailyBudget))))) return state
+  const profile = mealProfile(state.profile, plan)
+  if (choice && (!profile || planIssues(plan, profile.dailyBudget, profile.dietaryNotes).length ||
+      (choice.cost !== null && (!Number.isFinite(choice.cost) || choice.cost <= 0 || choice.cost > mealLimit(plan, slot, profile.dailyBudget))))) return state
   const restaurants = { ...plan.restaurants }
   if (choice) {
     // Persist the merchant only, never the user's search center or device position.

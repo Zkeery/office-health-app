@@ -190,3 +190,11 @@ details.cycle-review:not([open]) { display:block }
   .meals-budget-panel .budget-panel-heading h2 { display:none }
   .studio-shell .meals-budget-panel .budget-wrap { padding:8px 12px }
 }
+.budget-decision {
+  display:grid; gap:10px; background:var(--panel-tint); padding:16px; border-radius:14px;
+  font-size:14px; line-height:1.6; overflow-wrap:anywhere; scroll-margin-block:20px;
+}
+.budget-decision h3 { font-size:16px; font-weight:600 }
+.budget-decision .hint { font-size:13px; margin:0 }
+.budget-decision strong { font-size:18px; color:var(--brand-dark) }
+.budget-decision .btn { white-space:normal }

@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom'
 import { useApp } from '../store/AppContext'
 import { mealLimit, mealMapLink } from '../data/mealSearch'
 import type { MealItem, MealSlot } from '../types'
-import { MEAL_LABEL } from '../data/meals'
+import { mealProfile, MEAL_LABEL } from '../data/meals'
 
 export function MealCard({
   slot,
@@ -23,7 +23,8 @@ export function MealCard({
   showActions?: boolean
   blocked?: boolean
 }) {
-  const { todayMeals, profile, chooseRestaurant } = useApp()
+  const { todayMeals, profile: saved, chooseRestaurant } = useApp()
+  const profile = mealProfile(saved, todayMeals)
   const choice = todayMeals?.restaurants?.[slot]
   const limit = todayMeals && mealLimit(todayMeals, slot, profile?.dailyBudget ?? 60)
   const mapLink = todayMeals && mealMapLink(todayMeals, slot)

@@ -1,4 +1,4 @@
-import type { DayMealPlan, MealItem, MealSlot } from '../types'
+import type { DayMealPlan, MealItem, MealSlot, OnboardingProfile } from '../types'
 
 // Illustrative combinations and estimates, independent of live restaurant results.
 const budgetExamples: Omit<MealItem, 'restaurant' | 'tags'>[] = [
@@ -77,8 +77,23 @@ export function fitsDiet(item: MealItem, note: string) {
     !(diet.vegetarian && !recipe.vegetarian) && !(diet.vegan && !recipe.vegan)
 }
 
+// A daily exception is attached to that menu only. Never derive a new default from it.
+export function mealProfile(profile: OnboardingProfile | null, menu: DayMealPlan | null) {
+  if (!profile || !menu?.todayOnly || !menu.rules) return profile
+  return { ...profile, dailyBudget: menu.rules.budget, dietaryNotes: menu.rules.note }
+}
+
+export function usualRatios(menu: DayMealPlan | null) {
+  return menu?.todayOnly?.usualRatios ?? menu?.rules?.ratios ?? DEFAULT_RATIOS
+}
+
+// Regeneration retains confirmed restaurant estimates but clears unconfirmed choices.
+function retainedPrice(menu: DayMealPlan | null, slot: MealSlot, item: MealItem) {
+  return (menu?.confirmed[slot] && menu.restaurants?.[slot]?.cost) || item.price
+}
+
 export function planTotal(plan: DayMealPlan | null) {
-  return SLOTS.reduce((sum, slot) => sum + (plan?.[slot]?.price ?? 0), 0)
+  return SLOTS.reduce((sum, slot) => sum + (plan?.[slot] ? Math.round(retainedPrice(plan, slot, plan[slot]) * 100) : 0), 0) / 100
 }
 
 // Ratios are preferences; total daily budget and dietary exclusions are hard constraints.
@@ -96,7 +111,7 @@ export function generateDayMeals(totalBudget: number, ratios: Record<MealSlot, n
   for (const breakfast of pools[0]) for (const lunch of pools[1]) for (const dinner of pools[2]) {
     const meals = [breakfast, lunch, dinner]
     if (replace && fixed && SLOTS.every((slot, i) => fixed[slot]?.id === meals[i].id)) continue
-    if (meals.reduce((sum, m) => sum + m.price, 0) > totalBudget) continue
+    if (meals.reduce((sum, m) => sum + Math.round(retainedPrice(plan, m.meal, m) * 100), 0) > Math.round(totalBudget * 100)) continue
     const score = meals.reduce((sum, m, i) => sum + Math.abs(m.price - totalBudget * ratios[SLOTS[i]] / 100), 0)
     options.push({ meals, score })
   }
@@ -110,10 +125,21 @@ export function generateDayMeals(totalBudget: number, ratios: Record<MealSlot, n
 // Confirmed meals keep their recorded price; unconfirmed slots use current catalog prices.
 export function minimumMealBudget(note: string, previous?: DayMealPlan | null, date = todayISO()): number | null {
   if (parseDiet(note).unsupported) return null
-  const pools = SLOTS.map(slot => previous?.date === date && previous.confirmed[slot] && previous[slot]
-    ? [previous[slot]!]
-    : MEAL_CATALOG.filter(m => m.meal === slot && fitsDiet(m, note)))
-  return pools.some(pool => !pool.length) ? null : pools.reduce((sum, pool) => sum + Math.min(...pool.map(m => m.price)), 0)
+  const fixed = previous?.date === date ? previous : null
+  let cents = 0
+  for (const slot of SLOTS) {
+    const item = fixed?.confirmed[slot] ? fixed[slot] : null
+    if (item && !fitsDiet(item, note)) return null
+    const price = item ? retainedPrice(fixed, slot, item) :
+      Math.min(...MEAL_CATALOG.filter(m => m.meal === slot && fitsDiet(m, note)).map(m => m.price))
+    if (!Number.isFinite(price)) return null
+    cents += Math.round(price * 100)
+  }
+  return cents / 100
+}
+
+export function budgetShortfall(minimum: number, budget: number) {
+  return Math.max(0, Math.round(minimum * 100) - Math.round(budget * 100)) / 100
 }
 
 export function planIssues(plan: DayMealPlan | null, budget: number, note: string): string[] {
@@ -129,7 +155,7 @@ export function planIssues(plan: DayMealPlan | null, budget: number, note: strin
     if (minimum === null) issues.push('示例菜单缺少符合要求的餐次，无法组成三餐。可自行安排，或确认后调整档案。')
     else {
       issues.push(budget < minimum
-        ? `当前预算不足以匹配示例三餐：最低需要 ¥${minimum}/天，还差 ¥${minimum - budget}。可调整预算或自行安排。`
+        ? `当前预算不足以匹配示例三餐，最低需要 ¥${minimum}/天，还差 ¥${budgetShortfall(minimum, budget)}。`
         : '当前餐单尚未完整，请重新出餐。')
     }
   }
@@ -138,7 +164,7 @@ export function planIssues(plan: DayMealPlan | null, budget: number, note: strin
 
 export function swapOneMeal(plan: DayMealPlan, slot: MealSlot, budget: number, note: string): MealItem | null {
   if (plan.confirmed[slot] || !validBudget(budget)) return null
-  const remaining = budget - SLOTS.filter(s => s !== slot).reduce((sum, s) => sum + (plan[s]?.price ?? 0), 0)
+  const remaining = budget - SLOTS.filter(s => s !== slot).reduce((sum, s) => sum + (plan.restaurants?.[s]?.cost ?? plan[s]?.price ?? 0), 0)
   const pool = MEAL_CATALOG.filter(m => m.meal === slot && m.id !== plan[slot]?.id && m.price <= remaining && fitsDiet(m, note))
   return pool[Math.floor(Math.random() * pool.length)] ?? null
 }

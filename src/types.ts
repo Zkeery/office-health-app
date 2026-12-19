@@ -36,6 +36,7 @@ export interface DayMealPlan {
   dinner: MealItem | null
   confirmed: Partial<Record<MealSlot, boolean>>
   restaurants?: Partial<Record<MealSlot, Restaurant>>
+  todayOnly?: { requested: number; usualRatios: Record<MealSlot, number> }
   rules?: { budget: number; note: string; ratios: Record<MealSlot, number> }
 }
 

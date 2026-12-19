@@ -3,7 +3,7 @@ import type { Restaurant } from '../data/dining'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useApp } from '../store/AppContext'
-import { parseDiet, planIssues, todayISO } from '../data/meals'
+import { mealProfile, parseDiet, planIssues, todayISO } from '../data/meals'
 import { mealLimit, resolveMealSearch } from '../data/mealSearch'
 import { recommend } from '../services/recommend'
 import { districtPlaces, lookupDistricts, queryIntent, requestPlaces, searchScope } from '../services/mapQuery'
@@ -28,7 +28,8 @@ function MapIcon({ name }: { name: string }) {
 }
 
 export function NearbyMap() {
-  const { todayMeals, profile } = useApp()
+  const { todayMeals, profile: saved } = useApp()
+  const profile = mealProfile(saved, todayMeals)
   const { search } = useLocation()
   const valid = todayMeals && profile && !planIssues(todayMeals, profile.dailyBudget, profile.dietaryNotes).length
   const meal = valid ? resolveMealSearch(search, todayMeals, todayISO(), profile.dietaryNotes) : null
@@ -38,7 +39,8 @@ export function NearbyMap() {
 }
 
 function MapView({ meal, expired, limit }: { limit: number; meal: MealSearch; expired: boolean }) {
-  const { profile, chooseRestaurant } = useApp()
+  const { todayMeals, profile: saved, chooseRestaurant } = useApp()
+  const profile = mealProfile(saved, todayMeals)
   const dining = !!meal
   const pinned = useRef<Center | null>(null)
   const moving = useRef(false)
