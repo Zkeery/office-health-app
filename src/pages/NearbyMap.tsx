@@ -223,6 +223,8 @@ function MapView({ meal, expired, limit }: { limit: number; meal: MealSearch; ex
         secure: window.isSecureContext,
         policy: page.permissionsPolicy ?? page.featurePolicy,
         permissions: navigator.permissions,
+        // Only tailor the help text. iPadOS may report a desktop Mac user agent.
+        macOS: navigator.userAgent.includes('Macintosh') && navigator.maxTouchPoints < 2,
         highAccuracy,
         onProgress: setMessage,
       })

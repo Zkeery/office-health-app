@@ -23,13 +23,14 @@ type LocationOptions = {
   secure?: boolean
   policy?: { allowsFeature(name: string): boolean }
   permissions?: Pick<Permissions, 'query'>
+  macOS?: boolean
   highAccuracy?: boolean
   onProgress?: (message: string) => void
 }
 
-const denied = '定位权限被拒绝，请检查网站权限及系统对浏览器的定位授权，或搜索地标。'
-const unavailable = '设备未能获取位置，请检查系统定位服务或搜索地标。'
-const deviceTimeout = '设备定位超时。请检查系统是否允许当前应用定位，或用独立浏览器打开。也可手动搜索地标。'
+// A site grant cannot tell us whether the OS allows the host app to locate.
+const macHelp = '请在「系统设置 → 隐私与安全 → 定位服务」检查打开网页的应用。若在 ChatGPT 内打开，请检查 ChatGPT。'
+const hostHelp = '请检查系统定位服务是否允许当前浏览器或打开网页的应用定位，也可改用独立浏览器。'
 const conversionError = '无法将定位转换为高德坐标，请重试或搜索附近地标。'
 
 // PermissionStatus is advisory. Some browsers never expose a one-time grant.
@@ -55,7 +56,7 @@ function observePermission(permissions: LocationOptions['permissions'], update: 
 // Only raw browser fixes go through this conversion. AMap POIs and map centers
 // already use GCJ-02. Never promote a coarse IP/city fallback to a device fix.
 export function deviceLocation(geo: Geo | undefined, api: Converter, signal: AbortSignal,
-  { secure, policy, permissions, highAccuracy = true, onProgress }: LocationOptions = {},
+  { secure, policy, permissions, macOS, highAccuracy = true, onProgress }: LocationOptions = {},
 ): Promise<LocationPreview> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) throw new LocationError('已取消定位。')
@@ -63,6 +64,9 @@ export function deviceLocation(geo: Geo | undefined, api: Converter, signal: Abo
     if (policy?.allowsFeature?.('geolocation') === false) throw new LocationError('页面策略禁止定位，请在独立浏览器窗口打开或搜索地标。')
     if (!geo?.getCurrentPosition) throw new LocationError('浏览器不支持定位，请搜索附近地标。')
 
+    const help = macOS ? macHelp : hostHelp
+    const denied = '定位权限被拒绝，请检查网站权限。' + help
+    const unavailable = '设备未能获取位置。' + help
     let stage: 'waiting' | 'granted' | 'converting' | 'done' = 'waiting'
     let timer: ReturnType<typeof setTimeout>
     const stop = () => {
@@ -83,14 +87,14 @@ export function deviceLocation(geo: Geo | undefined, api: Converter, signal: Abo
       if (state === 'granted' && stage === 'waiting') {
         stage = 'granted'
         clearTimeout(timer)
-        timer = setTimeout(() => fail('已获网站授权，但浏览器未返回位置。请检查系统定位权限或搜索地标。', true), 25000)
+        timer = setTimeout(() => fail('已获网站授权，但浏览器未返回位置。' + help, true), 25000)
         onProgress?.('网站已获授权，正在等待设备定位…')
       }
     })
     signal.addEventListener('abort', cancel, { once: true })
     // Native timeout excludes the permission prompt. Keep a separate guard for
     // embedded browsers that never notify permission changes or call back.
-    timer = setTimeout(() => fail('浏览器未返回定位结果，请确认授权弹窗和系统定位权限，或搜索地标。'), 60000)
+    timer = setTimeout(() => fail('浏览器未返回定位结果，请确认授权弹窗。' + help), 60000)
     onProgress?.('正在请求位置。如有弹窗，请确认定位权限…')
     try {
       geo.getCurrentPosition(position => {
@@ -131,10 +135,11 @@ export function deviceLocation(geo: Geo | undefined, api: Converter, signal: Abo
         } catch { fail(conversionError) }
       }, error => {
         if (stage === 'done' || stage === 'converting') return
-        if (error.code === 1) fail(stage === 'granted'
-          ? '网站已获授权，但定位权限被拒绝。请检查系统对浏览器的定位授权，或搜索地标。' : denied)
-        else fail(error.code === 3 ? deviceTimeout : unavailable, true)
+        const granted = stage === 'granted'
+        if (error.code === 1) fail(granted ? '网站已获授权，但定位权限被拒绝。' + help : denied)
+        else if (error.code === 3) fail((granted ? '网站已获授权，但设备定位超时。' : '设备定位超时。') + help, true)
+        else fail(unavailable, true)
       }, { enableHighAccuracy: highAccuracy, maximumAge: 0, timeout: 20000 })
-    } catch { fail('浏览器无法使用定位，请检查定位权限或搜索附近地标。') }
+    } catch { fail('浏览器无法使用定位。' + help) }
   })
 }

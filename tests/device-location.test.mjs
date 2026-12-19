@@ -129,6 +129,30 @@ test('未收到授权状态和已授权后无响应分开处理，迟到结果�
   assert.equal(calls, 0)
 })
 
+test('Mac 网站已获授权后仍可能原生超时，提示检查宿主应用，不判定系统拒绝', async t => {
+  const { options, geo, requests } = mockBrowser(t, 'granted')
+  const result = deviceLocation(geo, never, signal(), { ...options, macOS: true })
+  await Promise.resolve()
+  requests[0].fail({ code: 3 })
+  await assert.rejects(result, error => {
+    assert.match(error.message, /网站已获授权.*设备定位超时/)
+    assert.match(error.message, /系统设置.*定位服务.*ChatGPT/)
+    assert.doesNotMatch(error.message, /拒绝|已关闭/)
+    return error.canRetryStandard
+  })
+  assert.equal(requests.length, 1)
+})
+
+test('宿主授权提示按平台区分，不将转换错误归因于应用权限', async () => {
+  const geo = { getCurrentPosition(_ok, fail) { fail({ code: 1 }) } }
+  await assert.rejects(deviceLocation(geo, never, signal(), { macOS: true }), /网站权限.*ChatGPT/)
+  await assert.rejects(deviceLocation(geo, never, signal()), error =>
+    /打开网页的应用/.test(error.message) && !error.message.includes('ChatGPT'))
+  const api = { convertFrom(_point, _source, done) { done('error') } }
+  await assert.rejects(deviceLocation(fix(), api, signal(), { macOS: true }), error =>
+    /转换/.test(error.message) && !error.message.includes('定位服务'))
+})
+
 test('一次性授权没有状态变化时，20 秒原生超时不误报拒绝或地图转换失败', async t => {
   const { options, geo, requests, tick, phases } = mockBrowser(t)
   let conversions = 0
