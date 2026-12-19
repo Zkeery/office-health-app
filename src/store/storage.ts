@@ -1,8 +1,9 @@
-import type { AppPersisted } from '../types'
+import type { AppPersisted, PlanDay } from '../types'
 
 export const STORAGE_KEY = 'gongwei-xingdong-v1'
 
 export const DEFAULT_STATE: AppPersisted = {
+  cycle: null,
   onboarded: false,
   profile: null,
   isMember: false,
@@ -21,6 +22,15 @@ export function readState(): AppPersisted | null {
     if (raw === null) return { ...DEFAULT_STATE }
     const saved = JSON.parse(raw)
     if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return null
+    const cycle = saved.cycle
+    if (cycle != null && (typeof cycle.start !== 'string' || !Array.isArray(cycle.days) ||
+      cycle.days.length !== 7 || cycle.start !== cycle.days[0]?.date ||
+      cycle.days.some((d: PlanDay, i: number) =>
+        typeof d?.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d.date) ||
+        Date.parse(d.date) !== Date.parse(cycle.start) + i * 86400000 ||
+        typeof d.dietFocus !== 'string' || !Array.isArray(d.exerciseIds) || d.exerciseIds.length !== 2 ||
+        new Set(d.exerciseIds).size !== 2 || d.exerciseIds.some(id => typeof id !== 'string') ||
+        (d.menu && (d.menu.date !== d.date || !d.menu.confirmed))))) return null
     return { ...DEFAULT_STATE, ...saved }
   } catch {
     return null
@@ -36,6 +46,9 @@ export function reconcileState(base: AppPersisted, draft: AppPersisted, saved: A
   if (same(base, draft)) return saved
   if (!base.onboarded || !draft.onboarded || !saved.onboarded) return null
   if (base.todayMeals?.date !== draft.todayMeals?.date || base.todayMeals?.date !== saved.todayMeals?.date) return null
+
+  if ((!same(base.cycle, draft.cycle) && !same(base.completedExercises, saved.completedExercises)) ||
+      (!same(base.cycle, saved.cycle) && !same(base.completedExercises, draft.completedExercises))) return null
 
   const merged = { ...saved }
   for (const key of Object.keys(DEFAULT_STATE) as (keyof AppPersisted)[]) {

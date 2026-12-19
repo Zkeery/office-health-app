@@ -1,9 +1,10 @@
+import { MotionPreference } from '../components/MotionPreference'
 import { BudgetInput } from '../components/BudgetInput'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useApp } from '../store/AppContext'
 import { DIET_HELP, validBudget } from '../data/meals'
-import type { AgeBand, SitHours, TakeoutFreq } from '../types'
+import type { AgeBand, SitHours, TakeoutFreq, ExercisePreference } from '../types'
 
 const AGES: AgeBand[] = ['22-28', '29-35', '36-45', '46-55']
 const SIT: SitHours[] = ['6-8', '8-10', '10+']
@@ -15,6 +16,7 @@ export function Onboarding({ review = false }: { review?: boolean }) {
   const [step, setStep] = useState(0)
   const [ageBand, setAgeBand] = useState<AgeBand>(review && profile ? profile.ageBand : '29-35')
   const [sitHours, setSitHours] = useState<SitHours>(review && profile ? profile.sitHours : '8-10')
+  const [preference, setPreference] = useState<ExercisePreference>((review && profile?.exercisePreference) || '均衡')
   const [takeoutFreq, setTakeoutFreq] = useState<TakeoutFreq>(review && profile ? profile.takeoutFreq : '每周3-4次')
   const [dailyBudget, setDailyBudget] = useState(review && profile ? profile.dailyBudget : 60)
   const [dietaryNotes, setDietaryNotes] = useState(review && profile ? profile.dietaryNotes : '')
@@ -28,6 +30,7 @@ export function Onboarding({ review = false }: { review?: boolean }) {
     completeOnboarding({
       ageBand,
       sitHours,
+      exercisePreference: preference,
       takeoutFreq,
       dailyBudget,
       dietaryNotes: dietaryNotes.trim(),
@@ -39,9 +42,8 @@ export function Onboarding({ review = false }: { review?: boolean }) {
   return (
     <div className="phone-shell onboarding studio-onboarding">
       <div className="onboard-hero">
-        <div className="badge">为久坐上班族定制</div>
-        <p className="onboard-wordmark">工位行动 / A LITTLE BETTER</p><h1>从了解你开始。</h1>
-        <p className="tagline">几个小问题，为你安排更合适的三餐与运动。</p>
+        <p className="onboard-wordmark">工位行动</p><h1>你的这一周</h1>
+        <p className="tagline">按你的习惯安排七天三餐和运动，每天都能调整。</p>
       </div>
 
       {review && <div className="summary-box">
@@ -88,6 +90,7 @@ export function Onboarding({ review = false }: { review?: boolean }) {
                 ))}
               </div>
             </div>
+            <MotionPreference value={preference} onChange={setPreference} />
           </div>
         )}
 
@@ -132,7 +135,7 @@ export function Onboarding({ review = false }: { review?: boolean }) {
             </label>
             <div className="summary-box">
               <p>
-                <strong>{ageBand}</strong> · 久坐 <strong>{sitHours}h</strong>
+                <strong>{ageBand}</strong> · 久坐 <strong>{sitHours}h</strong> · {preference}
               </p>
               <p>
                 外卖 {takeoutFreq} · 预算 <strong>¥{dailyBudget}</strong>/天
@@ -153,7 +156,7 @@ export function Onboarding({ review = false }: { review?: boolean }) {
             </button>
           ) : (
             <button type="button" className="btn primary grow" onClick={finish} disabled={!review && !validBudget(dailyBudget)}>
-              {review ? '查看完毕，返回我的' : '进入工位行动'}
+              {review ? '查看完毕，返回我的' : '生成我的七日计划'}
             </button>
           )}
         </div>

@@ -61,3 +61,18 @@ test('重试遇到冲突、重置或跨日时不覆盖其他页面的记录', ()
   assert.equal(reconcileState(base, draft, DEFAULT_STATE), null)
   assert.equal(reconcileState(base, draft, { ...base, todayMeals: { date: '2026-12-19' } }), null)
 })
+
+test('旧数据缺少周期可直接读取，损坏的七日顺序不能覆盖原记录', t => {
+  let raw = JSON.stringify({onboarded:true, points:85})
+  mockStorage(t,{getItem:()=>raw})
+  assert.equal(readState().cycle,null)
+  assert.equal(readState().points,85)
+  const days = Array.from({ length:7 },(_,i)=>({date:'2026-09-0'+(i+1),exerciseIds:['e1','e2'],dietFocus:'测试'}))
+  const value = {cycle:{start:days[0].date,days},points:85}
+  raw = JSON.stringify(value)
+  assert.deepEqual(readState().cycle,value.cycle)
+  days[1].date = days[0].date
+  raw = JSON.stringify(value)
+  assert.equal(readState(),null)
+  assert.equal(JSON.parse(raw).points,85)
+})

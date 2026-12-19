@@ -9,6 +9,7 @@ import { todayISO } from '../data/meals'
 export function Profile() {
   const {
     profile,
+    weekPlans,
     points,
     isMember,
     weekCheckInCount,
@@ -23,7 +24,7 @@ export function Profile() {
 
   return (
     <div className="page studio-page profile-page">
-      <StudioHeader eyebrow={"MY SPACE · 个人中心"} title="每一点进步，都算数。" description={"在这里，看看你的积累，调整适合自己的生活节奏。"} symbol="◡" />
+      <StudioHeader title="我的档案" />
 
       <section className="card profile-hero">
         <div className="avatar">工</div>
@@ -32,7 +33,7 @@ export function Profile() {
           <p className="muted sm">
             {profile?.ageBand} · 久坐 {profile?.sitHours}h · {profile?.takeoutFreq}
           </p>
-          <p className="muted sm">预算 ¥{profile?.dailyBudget}/天</p>
+          <p className="muted sm">预算 ¥{profile?.dailyBudget}/天 · 运动偏好 {profile?.exercisePreference ?? '均衡'}</p>
         </div>
         {isMember ? <span className="pill brand">会员</span> : <span className="pill">免费</span>}
       </section>
@@ -50,12 +51,13 @@ export function Profile() {
         <ProgressBar
           value={weekCheckInCount}
           max={weeklyCheckInTarget}
-          label={`本周打卡 ${weekCheckInCount}/${weeklyCheckInTarget}`}
+          label={`${weekPlans.some(day => day.isToday) ? '本期' : '近七天'}打卡 ${weekCheckInCount}/${weeklyCheckInTarget}`}
         />
         <p className="hint">今日运动完成 {todayCompletedExercises.length} 项 · 打卡 {checkedToday ? '已完成' : '未完成'}</p>
       </section>
 
-      {editing ? <ProfileEditor onClose={() => setEditing(false)} /> : <button className="btn primary block" onClick={() => setEditing(true)}>编辑预算与饮食档案</button>}
+      {weekPlans.length > 0 && !weekPlans.some(day => day.isToday) && <Link className="link" to="/week">返回回顾，开启下一期 →</Link>}
+      {editing ? <ProfileEditor onClose={() => setEditing(false)} /> : <button className="btn primary block" onClick={() => setEditing(true)}>编辑档案与偏好</button>}
 
       <section className="card list-menu">
         <Link to="/onboarding/review" className="menu-item">

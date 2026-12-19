@@ -6,10 +6,18 @@ import { DEFAULT_RATIOS, generateDayMeals, planIssues, swapOneMeal, todayISO, va
 
 export function rollDay(state: AppPersisted, date = todayISO()): AppPersisted {
   if (!state.onboarded || state.todayMeals?.date === date) return state
+  const cycle = state.cycle
+  const scheduled = cycle?.days.find(day => day.date === date)?.menu
+  // If the local date goes backwards, restore the recorded day instead of awarding it twice.
+  const history = state.mealHistory ?? []
+  const recorded = history.findLast(plan => plan.date === date)
+  const archived = recorded ? history.filter(plan => plan !== recorded) : history
   return {
     ...state,
-    mealHistory: state.todayMeals ? [...(state.mealHistory ?? []), state.todayMeals] : state.mealHistory ?? [],
-    todayMeals: generateDayMeals(state.profile?.dailyBudget ?? 60, DEFAULT_RATIOS, state.profile?.dietaryNotes ?? '', date),
+    ...(cycle && { cycle: { ...cycle, days: cycle.days.map(day => day.date <= date && day.menu
+      ? { date: day.date, exerciseIds: day.exerciseIds, dietFocus: day.dietFocus } : day) } }),
+    mealHistory: state.todayMeals ? [...archived, state.todayMeals] : archived,
+    todayMeals: recorded ?? scheduled ?? generateDayMeals(state.profile?.dailyBudget ?? 60, state.todayMeals?.rules?.ratios ?? DEFAULT_RATIOS, state.profile?.dietaryNotes ?? '', date),
   }
 }
 

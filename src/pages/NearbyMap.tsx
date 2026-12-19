@@ -120,7 +120,7 @@ function MapView({ meal, expired, limit }: { limit: number; meal: MealSearch; ex
         setMessage('已切换到地图中心，请重新搜索此区域。')
       })
       instance.on('complete', () => {
-        if (!cancelled) { window.clearTimeout(timeout); setState('ready'); setMessage(dining ? '先搜索地址并选择地点，或使用定位。' : '请先选择区域、地标或定位，再查附近。') }
+        if (!cancelled) { window.clearTimeout(timeout); setState('ready'); setMessage(dining ? '先搜索地址并选择地点，或使用定位。' : '先选地点，再看附近。') }
       })
     }).catch(error => {
       if (cancelled) return
@@ -128,7 +128,7 @@ function MapView({ meal, expired, limit }: { limit: number; meal: MealSearch; ex
       setState(error instanceof MapSetupRequired ? 'setup' : 'error')
       if (error instanceof MapSetupRequired) setMessage('高德地图尚未配置，暂时无法加载真实地图与地点。')
       else if (error instanceof MapLoadTimeout) setMessage(timeoutMessage)
-      else setMessage('高德地图连接失败，请检查网络、Key 和域名配置后重试。')
+      else setMessage('地图暂时连不上，请稍后重试。')
     })
     return () => {
       cancelled = true
@@ -452,8 +452,9 @@ function MapView({ meal, expired, limit }: { limit: number; meal: MealSearch; ex
     } catch { callback('error', {}) }
   }
 
+  const compact = !collapsed && !meal && !expired && !places.length && !districts.length && !preview && !centerName && !region
   return <div className={`explore-page${meal || expired ? ' dining-map' : ''}`}>
-    <div className={`explore-canvas${collapsed ? ' panel-closed' : ''}${preview ? ' position-preview' : ''}${region || !centerName ? ' unpinned' : ''}`}>
+    <div className={`explore-canvas${compact ? ' awaiting-place' : ''}${collapsed ? ' panel-closed' : ''}${preview ? ' position-preview' : ''}${region || !centerName ? ' unpinned' : ''}`}>
 
       <div className="explore-search-stack">
         <form className="explore-search" onSubmit={event => { event.preventDefault(); void submitSearch() }}>
@@ -467,7 +468,7 @@ function MapView({ meal, expired, limit }: { limit: number; meal: MealSearch; ex
       <div className="map-stage">
         <div ref={container} className="explore-map" aria-label="高德地图" />
         <button className="panel-toggle" type="button" aria-expanded={!collapsed} aria-controls="location-panel" onClick={() => setCollapsed(!collapsed)}>
-          {collapsed ? preview ? '展开位置确认' : '展开结果' + (places.length || districts.length ? ' · ' + (places.length || districts.length) : '') : '收起面板'}
+          {collapsed ? preview ? '展开位置确认' : '展开搜索面板' + (places.length || districts.length ? ' · ' + (places.length || districts.length) : '') : '收起面板'}
         </button>
         <button className="explore-search-area" disabled={state !== 'ready' || busy || !!preview} onClick={() => search(meal ? 'dish' : 'category')}><MapIcon name="search" />{locating ? '正在定位…' : busy ? '正在搜索…' : meal ? '附近找' + meal.term : '搜索此区域'}</button>
         {selected && centerName && kind !== 'address' && <button className="return-center" type="button" onClick={() => {
@@ -484,14 +485,14 @@ function MapView({ meal, expired, limit }: { limit: number; meal: MealSearch; ex
       </div>
       <aside ref={results} hidden={collapsed} id="location-panel" className="explore-results" aria-label="附近地点列表">
         <div className="explore-panel-head">
-          <div className="explore-title"><h1>{meal ? '附近餐厅' : '工位地图'}</h1><span>{state === 'ready' ? '高德在线' : state === 'loading' ? '连接中' : '未连接'}</span></div>
+          <div className="explore-title"><h1>{meal ? '附近餐厅' : districts.length ? '选择区域' : places.length ? '搜索结果' : '工位地图'}</h1><span>{state === 'ready' ? '地图已连接' : state === 'loading' ? '连接中' : '未连接'}</span></div>
           {meal && <div className="dish-context">
             <div><strong>{meal.label} · {meal.meal.name}</strong><Link to={`/meals#meal-${meal.slot}`}>返回餐单 ↗</Link></div>
             <p title={profile?.dietaryNotes}>本餐 ¥{limit} 内 · 日预算 ¥{profile?.dailyBudget} · {profile?.dietaryNotes || '无特殊忌口'}</p>
             <p>高德 MCP 搜“{meal.term}” · 菜品、价格和忌口请核实</p>
           </div>}
           {expired && <Link className="dish-context" to="/meals">餐单已变化，请返回重新选择 ↗</Link>}
-          <div className="explore-position"><span><i />{preview ? ('accuracy' in preview ? '待确认 · 设备定位' : '待确认 · 手动选点') : centerName ? '1.5 公里内 · ' + centerName : region ? '区域 · ' + region.name : '未选定搜索位置'}</span>{locating
+          <div className="explore-position"><span><i />{preview ? ('accuracy' in preview ? '待确认 · 设备定位' : '待确认 · 手动选点') : centerName ? '1.5 公里内 · ' + centerName : region ? '区域 · ' + region.name : '尚未选择地点'}</span>{locating
             ? <button onClick={() => pending.current.controller?.abort()}>取消定位</button>
             : <button onClick={() => locate()} disabled={state !== 'ready' || busy || !!preview}>定位我的位置</button>}</div>
           <p className="explore-message" role="status">{message}</p>
@@ -529,7 +530,7 @@ function MapView({ meal, expired, limit }: { limit: number; meal: MealSearch; ex
           </button>)}
         </div>
         {updated && <p className="explore-panel-footer">高德地点数据 · {updated} 更新</p>}
-        <details className="explore-data-note"><summary>地图与数据说明</summary><p>{area}</p><p>点击定位会请求设备位置并由高德转换坐标，确认后才以蓝点查附近。可通过换地点改用地标。MCP 优先核对最多 6 家相关餐饮候选，按店名与类型筛选，价格未知的排后。选店仅保存商家信息。地点资料以高德更新为准，不代表实时营业或价格，也未验证饮食忌口。</p></details>
+        <details className="explore-data-note"><summary>定位与数据说明</summary><p>{area}</p><p>点击定位会请求设备位置并由高德转换坐标，确认后才以蓝点查附近。可通过换地点改用地标。MCP 优先核对最多 6 家相关餐饮候选，按店名与类型筛选，价格未知的排后。选店仅保存商家信息。地点资料以高德更新为准，不代表实时营业或价格，也未验证饮食忌口。</p></details>
       </aside>
     </div>
   </div>

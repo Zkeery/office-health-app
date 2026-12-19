@@ -3,8 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import { useApp } from '../store/AppContext'
 
 const common = ['今日餐单与基础出餐', '更换未确认餐次', '碎片运动库']
-const FREE = [...common, '从今天起 3 天的饮食焦点与运动安排', '标准积分获取']
-const VIP = [...common, '从今天起 7 天的饮食焦点与运动安排', '积分加倍（×2）']
+const FREE = [...common, '本期历史记录和今天起最多 3 天的安排', '标准积分获取']
+const VIP = [...common, '本期全部 7 天的安排和记录', '积分加倍（×2）']
 
 export function Membership() {
   const { isMember, setMember, showToast } = useApp()
@@ -12,7 +12,7 @@ export function Membership() {
 
   return (
     <div className="page studio-page membership-page">
-      <StudioHeader eyebrow={"GO FURTHER · 会员中心"} title="给坚持，多一点动力。" description={"选择适合你的行动计划。当前为本地演示，不会实际扣款。"} symbol="✦" />
+      <StudioHeader title="会员中心" description={"选择适合你的行动计划。当前为本地演示，不会实际扣款。"} />
 
       {isMember && (
         <div className="card ok-banner">

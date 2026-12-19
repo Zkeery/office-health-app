@@ -16,6 +16,9 @@ export interface AppContextValue extends AppPersisted {
   saveMealPlan: (plan: DayMealPlan) => void
   chooseRestaurant: (slot: MealSlot, restaurant: Restaurant | null) => void
   swapMeal: (slot: MealSlot) => void
+  startNextCycle: () => void
+  replanRemaining: () => void
+  swapExercise: (id: string, replacement: string) => void
   updateProfile: (profile: OnboardingProfile) => void
   confirmMeal: (slot: MealSlot) => void
   completeExercise: (exerciseId: string) => void

@@ -31,18 +31,18 @@ export function Home() {
     ensureTodayMeals()
   }, [ensureTodayMeals])
 
-  const todayPlan = weekPlans[0]
+  const todayPlan = weekPlans.find(day => day.isToday)
   const microIds = todayPlan?.exerciseIds ?? []
 
   const confirmed = Object.values(todayMeals?.confirmed ?? {}).filter(Boolean).length
   const moved = microIds.filter(id => todayCompletedExercises.includes(id)).length
   return (
     <div className="page studio-page home-page">
-      <StudioHeader eyebrow={<>TODAY · {todayISO()}</>} title="今日安排" description={<>饮食重点 · {todayPlan?.dietFocus}　{profile?.dietaryNotes || '无特殊忌口'}</>} motif="day" />
-      <section className="day-overview" aria-label="今日进度和本周打卡">
+      <StudioHeader eyebrow={<>{todayISO()} · <Link to="/week">{todayPlan ? `第 ${weekPlans.indexOf(todayPlan) + 1} / 7 天` : '查看上期回顾 →'}</Link></>} title="今日安排" description={todayPlan?.dietFocus ?? '七天结束了，今天照常记录，随时可以开始下一期。'} sunrise />
+      <section className="day-overview" aria-label="今日进度和打卡">
         <Link to="/meals"><span>已用餐</span><strong>{confirmed}<small> / 3 餐</small></strong></Link>
-        <Link to="/exercise"><span>计划内运动</span><strong>{moved}<small> / {microIds.length} 项</small></strong></Link>
-        <Link to="/week"><span>本周打卡</span><strong>{weekCheckInCount}<small> / {weeklyCheckInTarget} 天</small></strong></Link>
+        <Link to="/exercise">{todayPlan ? <><span>计划内运动</span><strong>{moved}<small> / {microIds.length} 项</small></strong></> : <><span>今日运动</span><strong>{todayCompletedExercises.length}<small> 项</small></strong></>}</Link>
+        <Link to="/week"><span>{todayPlan ? '本期' : '近七天'}打卡</span><strong>{weekCheckInCount}<small> / {weeklyCheckInTarget} 天</small></strong></Link>
         <button type="button" className="btn primary" onClick={() => setCheckOpen(true)}>
           {checkedToday ? '查看今日打卡' : `立即打卡反馈 +${checkInPoints(isMember)}`}
         </button>
@@ -82,6 +82,7 @@ export function Home() {
           </Link>
         </div>
         <div className="stack">
+          {!todayPlan && <Link className="link" to="/week">回顾上期，开启新计划 →</Link>}
           {microIds.map((id) => {
             const ex = getExercise(id)
             if (!ex) return null

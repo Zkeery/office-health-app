@@ -16,6 +16,6 @@ export function MealStatus({ compact = false }: { compact?: boolean }) {
     </p>}
     {!compact && <p className="hint">按已保存的预算和偏好找店。人均仅供参考，请向商家核实菜品和忌口。</p>}
     {issues.map(issue => <p className="err" key={issue}>{issue}</p>)}
-    {issues.length > 0 && <p><Link className="link" to="/me">编辑预算与饮食档案 →</Link> · <Link className="link" to="/meals">重新出餐 →</Link></p>}
+    {issues.length > 0 && <p><Link className="link" to="/me">编辑档案与偏好 →</Link> · <Link className="link" to="/meals">重新出餐 →</Link></p>}
   </div>
 }

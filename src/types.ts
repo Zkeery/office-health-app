@@ -5,7 +5,10 @@ export type SitHours = '6-8' | '8-10' | '10+'
 export type TakeoutFreq = '偶尔' | '每周3-4次' | '几乎每天'
 export type MealSlot = 'breakfast' | 'lunch' | 'dinner'
 
+export type ExercisePreference = '均衡' | '拉伸放松' | '轻活动' | '力量'
+
 export interface OnboardingProfile {
+  exercisePreference?: ExercisePreference
   ageBand: AgeBand
   sitHours: SitHours
   takeoutFreq: TakeoutFreq
@@ -63,7 +66,22 @@ export interface WeekDayPlan {
   isToday: boolean
 }
 
+export interface PlanDay {
+  date: string
+  exerciseIds: string[]
+  dietFocus: string
+  // Only upcoming menus live here. Today's menu and history have their own records.
+  menu?: DayMealPlan
+}
+
+export interface PlanCycle {
+  start: string
+  days: PlanDay[]
+  previousStart?: string
+}
+
 export interface AppPersisted {
+  cycle: PlanCycle | null
   onboarded: boolean
   profile: OnboardingProfile | null
   isMember: boolean

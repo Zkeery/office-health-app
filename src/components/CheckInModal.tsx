@@ -34,7 +34,7 @@ function CheckInForm({ date, onClose }: { date: string; onClose: () => void }) {
         role="dialog"
         aria-labelledby="checkin-title"
       >
-        <p className="eyebrow">DAILY REFLECTION · 今日回顾</p><h2 id="checkin-title">给今天，留个小记录。</h2>
+        <h2 id="checkin-title">今天过得怎么样？</h2>
         {already ? (
           <div><p>按时吃饭：{saved?.ate ? '是' : '否'} · 打卡时运动反馈：{saved?.moved ? '是' : '否'}</p><p>今日已记录运动 {todayCompletedExercises.length} 项 · 精力 {saved?.energy}/5</p><p>{saved?.note || '无备注'}</p></div>
         ) : (

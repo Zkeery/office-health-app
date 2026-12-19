@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { AppPersisted, DayMealPlan, CheckInRecord, MealSlot, OnboardingProfile } from '../types'
 import { EXERCISES } from '../data/exercises'
-import { addDaysISO, DEFAULT_RATIOS, todayISO } from '../data/meals'
+import { addDaysISO, todayISO } from '../data/meals'
 import { recordCheckIn } from './checkIn'
-import { weekPlansFrom } from '../data/weekPlans'
-import { chooseRestaurantState, rollDay, regenerate, matchesDisplayedMeal, confirmMealState, swapMealState } from './mealState'
+import { startCycle, swapExerciseState, syncDay, updateSchedule, visibleWeek } from './planCycle'
+import { chooseRestaurantState, matchesDisplayedMeal, confirmMealState, swapMealState } from './mealState'
 import { AppContext, type AppContextValue, type ToastFn } from './AppContext'
 import { DEFAULT_STATE, STORAGE_KEY, readState, reconcileState, saveState } from './storage'
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [initial] = useState(readState)
-  const [state, setState] = useState<AppPersisted>(() => rollDay(initial ?? DEFAULT_STATE))
+  const [state, setState] = useState<AppPersisted>(() => syncDay(initial ?? DEFAULT_STATE))
   const lastSaved = useRef(initial)
   const [storageError, setStorageError] = useState<'read' | 'write' | 'conflict' | null>(initial ? null : 'read')
   const date = state.todayMeals?.date ?? todayISO()
@@ -38,13 +38,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [state, storageError])
 
   useEffect(() => {
-    const refresh = () => setState(s => rollDay(s))
+    const refresh = () => setState(s => syncDay(s))
     const sync = (event: StorageEvent) => {
       if (event.key !== STORAGE_KEY || !event.newValue || storageError) return
       const saved = readState()
       if (!saved) { setStorageError('read'); return }
       const previous = lastSaved.current
-      setState(current => current === previous ? rollDay(saved) : current)
+      setState(current => current === previous ? syncDay(saved) : current)
     }
     const timer = window.setInterval(refresh, 1000)
     window.addEventListener('focus', refresh)
@@ -67,7 +67,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const completeOnboarding = useCallback((p: OnboardingProfile) => {
-    setState((s) => rollDay({ ...s, onboarded: true, profile: p }))
+    setState((s) => syncDay({ ...s, onboarded: true, profile: p }))
   }, [])
 
   const resetOnboarding = useCallback(() => {
@@ -91,15 +91,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   )
 
   const updateProfile = useCallback((profile: OnboardingProfile) => {
-    setState(s => regenerate({ ...s, profile }, profile.dailyBudget, s.todayMeals?.rules?.ratios ?? DEFAULT_RATIOS))
-    showToast('档案已保存，未确认餐次已按新规则更新；历史记录保留')
+    setState(s => updateSchedule(s, profile, todayISO()))
+    showToast('已更新档案和剩余安排，完成记录已保留')
   }, [showToast])
 
   // Save the exact combination validated by the form, without another random draw.
   const saveMealPlan = (plan: DayMealPlan) => {
     setState(s => {
       if (!s.profile || !plan.rules || plan.date !== todayISO() || s.todayMeals !== state.todayMeals) return s
-      return { ...s, profile: { ...s.profile, dailyBudget: plan.rules.budget }, todayMeals: plan }
+      return updateSchedule(s, { ...s.profile, dailyBudget: plan.rules.budget }, plan.date, plan)
     })
   }
 
@@ -117,7 +117,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     })
   }, [displayed, showToast])
 
-  const ensureTodayMeals = useCallback(() => { setState(s => rollDay(s)) }, [])
+  const ensureTodayMeals = useCallback(() => { setState(s => syncDay(s)) }, [])
 
   const confirmMeal = useCallback((slot: MealSlot) => {
     setState(s => {
@@ -158,7 +158,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     (record: CheckInRecord) => {
       const today = todayISO()
       if (record.date !== today) {
-        setState(s => rollDay(s, today))
+        setState(s => syncDay(s, today))
         showToast('日期已变化，请重新填写今日打卡')
         return
       }
@@ -172,13 +172,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [showToast],
   )
 
-  const weekPlans = useMemo(() => weekPlansFrom(date), [date])
+  const weekPlans = useMemo(() => visibleWeek(state.cycle?.days ?? [], date), [state.cycle, date])
 
   const weekCheckInCount = useMemo(() => {
-    const today = date
-    const start = addDaysISO(today, -6)
-    return state.checkIns.filter((c) => c.date >= start && c.date <= today).length
-  }, [state.checkIns, date])
+    const start = weekPlans.some(d => d.isToday) ? weekPlans[0].date : addDaysISO(date, -6)
+    return state.checkIns.filter((c) => c.date >= start && c.date <= date).length
+  }, [state.checkIns, date, weekPlans])
 
   const todayCompletedExercises = state.completedExercises[todayISO()] ?? []
 
@@ -196,6 +195,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     chooseRestaurant: (slot, restaurant) => setState(s => chooseRestaurantState(s, slot, restaurant, displayed)),
     swapMeal,
     updateProfile,
+    startNextCycle: () => setState(s => date === todayISO() ? startCycle(s, date) : syncDay(s)),
+    replanRemaining: () => setState(s => date === todayISO() && s.profile && s.cycle === state.cycle &&
+      s.cycle?.days.some(day => day.date === date) ? updateSchedule(s, s.profile, date, undefined, true) : syncDay(s)),
+    swapExercise: (id, replacement) => setState(s => date === todayISO() && s.cycle === state.cycle
+      ? swapExerciseState(s, date, id, replacement) : syncDay(s)),
     confirmMeal,
     completeExercise,
     submitCheckIn,

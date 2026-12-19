@@ -395,3 +395,159 @@ test('有餐单时手机预算默认折叠，三餐找店和确认入口仍可�
   assert.equal(html.match(/我已用餐/g)?.length, 3)
   assert.match(renderWorkspace(Meals, '/meals', { todayMeals: null }), /aria-expanded="true" aria-controls="budget-settings"/)
 })
+
+const { syncDay, startCycle, swapExerciseState, updateSchedule, visibleWeek, review } = await import('../src/store/planCycle.ts')
+const { reconcileState } = await import('../src/store/storage.ts')
+const { addDaysISO } = await import('../src/data/meals.ts')
+const cycleState = (options = {}) => syncDay({ ...state(), completedExercises: {}, checkIns: [],
+  profile: { ...state().profile, ...options } }, date)
+
+test('旧档案首次生成七日安排，沿用当日餐单和全部旧记录，刷新不重新抽取', () => {
+  const legacy = confirmMealState(rollDay(state(), date), 'breakfast', date)
+  const next = syncDay(legacy, date)
+  assert.equal(next.todayMeals, legacy.todayMeals)
+  for (const key of ['points','completedExercises','mealHistory','checkIns']) assert.equal(next[key], legacy[key])
+  assert.deepEqual(next.cycle.days.map(d => d.date), Array.from({length:7}, (_,i) => addDaysISO(date,i)))
+  assert.equal(syncDay(next,date), next)
+  assert.deepEqual(syncDay(JSON.parse(JSON.stringify(next)), date), next)
+})
+
+test('档案约束七天餐单与运动，久坐和外卖影响排序及提醒，年龄不改变动作', () => {
+  const a = cycleState({ exercisePreference: '力量', dietaryNotes:'不吃辣', dailyBudget:65, sitHours:'10+' })
+  const b = cycleState({ exercisePreference: '力量', sitHours:'6-8', takeoutFreq:'几乎每天' })
+  const c = cycleState({ exercisePreference: '力量', sitHours:'10+', ageBand:'46-55' })
+  for (const [i, d] of a.cycle.days.entries()) {
+    assert.deepEqual(planIssues(d.menu ?? a.todayMeals,65,'不吃辣'),[])
+    assert.equal(new Set(d.exerciseIds).size,2)
+    assert.ok(['力量','核心'].includes(EXERCISES.find(e=>e.id===d.exerciseIds[0]).category))
+    assert.deepEqual(c.cycle.days[i].exerciseIds,d.exerciseIds)
+    assert.notEqual(d.dietFocus,b.cycle.days[i].dietFocus)
+  }
+  assert.notDeepEqual(a.cycle.days.map(d=>d.exerciseIds),b.cycle.days.map(d=>d.exerciseIds))
+})
+
+test('跨日按原定日期接续，跳过的日期不补打卡、不编造用餐，过期不自动续', () => {
+  const a = cycleState()
+  const b = syncDay(a,addDaysISO(date,1))
+  assert.equal(b.todayMeals,a.cycle.days[1].menu)
+  assert.equal(visibleWeek(b.cycle.days,b.todayMeals.date).findIndex(d=>d.isToday),1)
+  const end = syncDay(b, addDaysISO(date,6))
+  assert.deepEqual(end.mealHistory,[a.todayMeals,b.todayMeals])
+  assert.equal(startCycle(end,end.todayMeals.date), end)
+  const waiting = syncDay(end,addDaysISO(date,9))
+  assert.equal(waiting.cycle.start,date)
+  assert.equal(visibleWeek(waiting.cycle.days,waiting.todayMeals.date).some(d=>d.isToday),false)
+  const logged = confirmMealState(waiting,'lunch',waiting.todayMeals.date)
+  const next = startCycle(logged,logged.todayMeals.date)
+  assert.equal(next.cycle.previousStart,date)
+  assert.equal(next.cycle.start,logged.todayMeals.date)
+  assert.equal(next.todayMeals,logged.todayMeals)
+  assert.equal(next.points,logged.points)
+  assert.equal(review(next,date).meals,0)
+  assert.equal(review(next,next.cycle.start).meals,1)
+})
+
+test('临时换动作和换餐仅限今天，不能替换已做、重复或无效动作', () => {
+  const a = cycleState()
+  const [first, second] = a.cycle.days[0].exerciseIds
+  const other = EXERCISES.find(ex=>![first,second].includes(ex.id)).id
+  const b = swapExerciseState(a,date,first,other)
+  assert.deepEqual(b.cycle.days[0].exerciseIds,[other,second])
+  assert.deepEqual(b.cycle.days.slice(1),a.cycle.days.slice(1))
+  assert.equal(swapMealState(b,'breakfast',date).cycle,b.cycle)
+  const done = { ...b, completedExercises:{[date]:[other,first]} }
+  for (const [before,after] of [[other,first],[second,first],[second,other],[second,'invalid']])
+    assert.equal(swapExerciseState(done,date,before,after),done)
+  assert.equal(swapExerciseState(a,addDaysISO(date,1),first,other),a)
+})
+
+test('重新规划只影响剩余天数，保留已确认商家、运动、打卡、历史与积分', () => {
+  const tomorrow = addDaysISO(date,1)
+  const a = syncDay(cycleState(), tomorrow)
+  const confirmed = confirmMealState(a,'breakfast',tomorrow)
+  const id = a.cycle.days[1].exerciseIds[0]
+  const b = recordCheckIn({ ...confirmed, completedExercises:{[tomorrow]:[id]},
+    todayMeals: { ...confirmed.todayMeals, restaurants:{ breakfast:{id:'fixture'} } }
+  }, {date:tomorrow, ate:true,moved:true,energy:4},tomorrow)
+  const c = updateSchedule(b,b.profile,tomorrow,undefined,true)
+  assert.equal(c.cycle.days[0],b.cycle.days[0])
+  assert.equal(c.cycle.days[1].exerciseIds[0],id)
+  assert.notEqual(c.cycle.days[1].exerciseIds[1],b.cycle.days[1].exerciseIds[1])
+  assert.equal(c.todayMeals.breakfast,b.todayMeals.breakfast)
+  assert.deepEqual(c.todayMeals.restaurants,b.todayMeals.restaurants)
+  for (const key of ['points','completedExercises','mealHistory','checkIns']) assert.equal(c[key],b[key])
+  assert.deepEqual(review(c,date),{meals:1,exercises:1,count:1,energy:'4.0'})
+})
+
+test('新预算和比例联动后续餐单，运动偏好单独生效，不支持的忌口不生成虚假搭配', () => {
+  const a = cycleState()
+  const ratios = { breakfast:25, lunch:45, dinner:30 }
+  const menu = generateDayMeals(60,ratios,'',date)
+  const b = updateSchedule(a,{...a.profile,dailyBudget:60},date,menu)
+  assert.equal(b.todayMeals,menu)
+  for(const d of b.cycle.days.slice(1)) {
+    assert.deepEqual(d.menu.rules, {budget:60,note:'',ratios})
+    assert.ok(planTotal(d.menu)<=60)
+  }
+  const c = updateSchedule(b,{...b.profile,exercisePreference:'拉伸放松'},date)
+  assert.equal(b.todayMeals,c.todayMeals)
+  assert.equal(b.cycle.days[3].menu,c.cycle.days[3].menu)
+  const d = updateSchedule(c,{...c.profile,dietaryNotes:'不吃香菜'},date)
+  assert.ok([d.todayMeals,...d.cycle.days.slice(1).map(day=>day.menu)].every(m=>!m.breakfast && !m.lunch && !m.dinner))
+})
+
+test('打卡反馈不算作完成数，历史可查，免费窗口按当日移动，等待期可续', () => {
+  const a = recordCheckIn(cycleState(),{date,ate:true,moved:true,energy:5},date)
+  assert.deepEqual(review(a,date),{meals:0,exercises:0,count:1,energy:'5.0'})
+  for(const n of [1,4,6,7]) {
+    const b = syncDay(a,addDaysISO(date,n))
+    const weekPlans = visibleWeek(b.cycle.days,b.todayMeals.date)
+    const html = renderWorkspace(WeekPlan,'/week',{...b,weekPlans})
+    assert.equal((html.match(/class="diet-focus"/g) ?? []).length,Math.min(3,7-n))
+    assert.match(html,/精力 5 \/ 5/)
+    assert.equal(html.includes('开启下一期'),n===7)
+    assert.equal(html.includes('确认重新规划'),false)
+    if(n===7) assert.doesNotMatch(renderWorkspace(Home,'/',{...b,weekPlans}),/计划内运动/)
+  }
+})
+
+test('跨标签页同时换动作与记完成时不覆盖，独立打卡仍能合并', () => {
+  const a = cycleState()
+  const ids = a.cycle.days[0].exerciseIds
+  const b = swapExerciseState(a,date,ids[0],EXERCISES.find(e=>!ids.includes(e.id)).id)
+  const done = {...a,completedExercises:{[date]:[ids[0]]}}
+  assert.equal(reconcileState(a,b,done),null)
+  const checked = recordCheckIn(a,{date,ate:false,moved:false,energy:3},date)
+  assert.deepEqual(reconcileState(a,b,checked),{...checked,cycle:b.cycle})
+})
+
+test('旧版今日计划已完成的动作在迁移后仍在计划内', () => {
+  const [a,b] = weekPlansFrom(date)[0].exerciseIds
+  for (const done of [[a],[b],[a,b]]) {
+    const next = syncDay({...state(),completedExercises:{[date]:done}},date)
+    assert.deepEqual(next.cycle.days[0].exerciseIds.filter(id=>done.includes(id)),done)
+    assert.equal(next.points,state().points)
+  }
+})
+
+test('日期往返不丢已确认记录，已确认餐次不能再获积分', () => {
+  const a = confirmMealState(cycleState(),'lunch',date)
+  const b = syncDay(a,addDaysISO(date,1))
+  const c = syncDay(b,date)
+  assert.equal(c.todayMeals,a.todayMeals)
+  assert.equal(confirmMealState(c,'lunch',date).points,a.points)
+  const d = syncDay(c,addDaysISO(date,1))
+  assert.equal(d.todayMeals,b.todayMeals)
+  assert.deepEqual(d.mealHistory,[a.todayMeals])
+})
+
+test('上期回顾和更早记录可以查到已完成项目，没打卡不显示虚构精力', () => {
+  const a = confirmMealState(cycleState(),'lunch',date)
+  const day = addDaysISO(date,8)
+  const next = startCycle(syncDay(a,day),day)
+  const html = renderWorkspace(WeekPlan,'/week',{ ...next,weekPlans:visibleWeek(next.cycle.days,day) })
+  assert.match(html,/上期回顾/)
+  assert.match(html,/更早的记录/)
+  assert.match(html,/暂无反馈/)
+  assert.ok(html.includes(a.todayMeals.lunch.name))
+})

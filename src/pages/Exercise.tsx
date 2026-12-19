@@ -7,7 +7,7 @@ import { todayISO } from '../data/meals'
 import { canFinish, currentSession, startTimer, tick, type Session } from '../store/exerciseSession'
 
 export function Exercise() {
-  const { todayCompletedExercises, completeExercise, weekPlans } = useApp()
+  const { todayCompletedExercises, completeExercise, swapExercise, weekPlans } = useApp()
   const [activity, setSession] = useState<Session>(null)
   const session = currentSession(activity, todayISO(), todayCompletedExercises)
   // Drop a stale timer or manual entry when another tab records the same exercise.
@@ -23,13 +23,14 @@ export function Exercise() {
     completeExercise(id)
     setSession(null)
   }
-  const planned = weekPlans[0]?.exerciseIds ?? []
+  const planned = weekPlans.find(day => day.isToday)?.exerciseIds ?? []
+  const replacements = EXERCISES.filter(item => !planned.includes(item.id) && !todayCompletedExercises.includes(item.id))
   const groups = [
-    { title: '今日计划', items: EXERCISES.filter(ex => planned.includes(ex.id)) },
+    { title: '今日计划', items: planned.flatMap(id => EXERCISES.filter(ex => id === ex.id)) },
     { title: '更多动作', items: EXERCISES.filter(ex => !planned.includes(ex.id)) },
   ]
   return <div className="page studio-page exercise-page">
-    <StudioHeader eyebrow={<>MOVE · {todayISO()}</>} title="碎片运动" description={<>今日完成 {todayCompletedExercises.length} 项 · 计时包含热身和休息，离开本页会结束计时。</>} motif="move" />
+    <StudioHeader eyebrow={<>{todayISO()}</>} title="碎片运动" description={<>今日完成 {todayCompletedExercises.length} 项 · 计时包含热身和休息，离开本页会结束计时。</>} />
     {groups.filter(group => group.items.length).map(group => <section className="section" key={group.title}>
       <div className="section-head"><h2>{group.title}</h2><span className="muted sm">{group.items.filter(ex => todayCompletedExercises.includes(ex.id)).length} / {group.items.length} 项已完成</span></div>
       <div className="stack">{group.items.map(ex => {
@@ -44,6 +45,12 @@ export function Exercise() {
             {active && <div className="timer-bar"><p>{active.remaining === 0 ? '计时结束，请确认实际完成' : `${active.deadline ? '进行中' : '已暂停'} · 剩余 ${Math.floor(active.remaining / 60)}:${String(active.remaining % 60).padStart(2, '0')}`}</p><p>{stage?.instruction}</p><div className="progress-track"><div className="progress-fill" style={{ width: `${elapsed / (ex.durationMin * 60) * 100}%` }} /></div></div>}
             <div className="row gap wrap">
               {done ? <span className="pill ok">今日已完成</span> : <>
+                {!session && planned.includes(ex.id) && replacements.length > 0 && <select className="swap-action" aria-label={'仅今天更换 ' + ex.name}
+                  value="" onChange={event => swapExercise(ex.id, event.target.value)}>
+                  <option value="" disabled>换动作</option>
+                  {replacements.map(item =>
+                    <option key={item.id} value={item.id}><ExerciseTitle exercise={item} /> · {item.durationMin} 分钟</option>)}
+                </select>}
                 {!active && <button className="btn primary sm" disabled={session?.mode === 'timer'} onClick={() => setSession(startTimer(ex.id, todayISO(), ex.durationMin, Date.now()))}>开始计时</button>}
                 {active && active.remaining > 0 && <button className="btn ghost sm" onClick={() => setSession({ ...active, remaining: active.deadline ? Math.max(0, Math.ceil((active.deadline - Date.now()) / 1000)) : active.remaining, deadline: active.deadline ? null : Date.now() + active.remaining * 1000 })}>{active.deadline ? '暂停' : '继续'}</button>}
                 {active && <button className="btn ghost sm" onClick={() => setSession(null)}>结束本次</button>}

@@ -68,22 +68,22 @@ function MealsForm() {
     setGenerationError('')
     saveMealPlan(candidate)
     setEditing(false)
-    showToast(replace ? '已更换餐单，已确认餐次保留' : '已保存预算和餐单，已确认餐次保留')
+    showToast(replace ? '已更换餐单，已确认餐次保留' : '预算和餐单已保存，已确认餐次保留')
   }
   const issues = planIssues(todayMeals, profile?.dailyBudget ?? 60, note)
 
   return (
     <div className="page meals-redesign">
-      <StudioHeader eyebrow={<>DAILY MENU · {todayISO()}</>} title="今日餐单" description="设置预算，按餐次找店。选好餐厅后，用餐记录仍需自己确认。" motif="food" />
+      <StudioHeader eyebrow={<>{todayISO()}</>} title="今日餐单" description="可以先找附近餐厅，吃完再确认。" />
 
       <div className="meals-workspace">
       <button type="button" className="budget-toggle" aria-expanded={editing} aria-controls="budget-settings" onClick={() => setEditing(!editing)}>
         <strong>预算与偏好 · ¥{profile?.dailyBudget ?? 60} / 天</strong><span>{editing ? '收起' : hasDraft ? '有修改未保存' : '调整'}</span>
       </button>
       <section className="card meals-budget-panel" id="budget-settings" data-editing={editing}>
-        <div className="budget-panel-heading"><div><h2>预算与偏好</h2><p>{hasDraft ? '有修改未保存，找店仍按原预算' : '生成后保存预算和分配比例'}</p></div></div>
+        <div className="budget-panel-heading"><div><h2>预算与偏好</h2><p>{hasDraft ? '有修改未保存，找店仍按原预算' : '新预算和比例将用于本期剩余餐单'}</p></div></div>
         <label className="field">
-          <span className="field-label">每日餐饮预算 <span className="budget-unit">CNY / 天</span></span>
+          <span className="field-label">每日餐饮预算 <span className="budget-unit">元 / 天</span></span>
           <div className="budget-wrap">
             <BudgetInput value={budget} onChange={value => { setBudget(value); setGenerationError('') }} />
           </div>
