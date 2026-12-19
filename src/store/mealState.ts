@@ -1,3 +1,5 @@
+import { mealLimit } from '../data/mealSearch'
+import type { Restaurant } from '../data/dining'
 import type { AppPersisted, MealSlot } from '../types'
 import { validRatios } from '../data/mealBudget'
 import { DEFAULT_RATIOS, generateDayMeals, planIssues, swapOneMeal, todayISO, validBudget } from '../data/meals'
@@ -41,5 +43,21 @@ export function swapMealState(state: AppPersisted, slot: MealSlot, date = todayI
   if (!state.todayMeals) return state
   const next = swapOneMeal(state.todayMeals, slot, state.profile?.dailyBudget ?? 60, state.profile?.dietaryNotes ?? '')
   if (!next) return state
-  return { ...state, todayMeals: { ...state.todayMeals, [slot]: next } }
+  const restaurants = { ...state.todayMeals.restaurants }
+  delete restaurants[slot]
+  return { ...state, todayMeals: { ...state.todayMeals, restaurants, [slot]: next } }
+}
+
+export function chooseRestaurantState(state: AppPersisted, slot: MealSlot, choice: Restaurant | null, displayed: AppPersisted['todayMeals'], date = todayISO()): AppPersisted {
+  const plan = state.todayMeals
+  if (!plan || plan !== displayed || !matchesDisplayedMeal(state, slot, date, displayed) || plan.confirmed[slot]) return state
+  if (choice && (!state.profile || planIssues(plan, state.profile.dailyBudget, state.profile.dietaryNotes).length ||
+      (choice.cost !== null && (!Number.isFinite(choice.cost) || choice.cost <= 0 || choice.cost > mealLimit(plan, slot, state.profile.dailyBudget))))) return state
+  const restaurants = { ...plan.restaurants }
+  if (choice) {
+    // Persist the merchant only, never the user's search center or device position.
+    const { id, name, address, cost, rating } = choice
+    restaurants[slot] = { id, name, address, cost, rating }
+  } else delete restaurants[slot]
+  return { ...state, todayMeals: { ...plan, restaurants } }
 }

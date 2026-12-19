@@ -1,8 +1,10 @@
+import type { Restaurant } from '../data/dining'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useApp } from '../store/AppContext'
-import { todayISO } from '../data/meals'
-import { resolveMealSearch } from '../data/mealSearch'
+import { parseDiet, planIssues, todayISO } from '../data/meals'
+import { mealLimit, resolveMealSearch } from '../data/mealSearch'
+import { recommend } from '../services/recommend'
 import { CATEGORIES, nearbyPlaces, pointOf, RADIUS, searchCenter, type Center } from '../services/nearby'
 import { loadMap, MAP_TIMEOUT_MS, MapLoadTimeout, MapSetupRequired, normalizePlaces, type MapSDK, type Place } from '../services/amap'
 
@@ -25,27 +27,29 @@ function MapIcon({ name }: { name: string }) {
 }
 
 export function NearbyMap() {
-  const { todayMeals } = useApp()
+  const { todayMeals, profile } = useApp()
   const { search } = useLocation()
-  const meal = resolveMealSearch(search, todayMeals, todayISO())
+  const valid = todayMeals && profile && !planIssues(todayMeals, profile.dailyBudget, profile.dietaryNotes).length
+  const meal = valid ? resolveMealSearch(search, todayMeals, todayISO(), profile.dietaryNotes) : null
+  const limit = meal && valid ? mealLimit(todayMeals, meal.slot, profile.dailyBudget) : 0
   const expired = !meal && new URLSearchParams(search).has('meal')
-  return <MapView key={meal ? meal.day + meal.slot + meal.meal.id : 'plain'} meal={meal} expired={expired} />
+  return <MapView key={meal ? [meal.day, meal.slot, meal.meal.id, limit, profile?.dietaryNotes].join(':') : 'plain'} limit={limit} meal={meal} expired={expired} />
 }
 
-function MapView({ meal, expired }: { meal: MealSearch; expired: boolean }) {
-  const { profile } = useApp()
+function MapView({ meal, expired, limit }: { limit: number; meal: MealSearch; expired: boolean }) {
+  const { profile, chooseRestaurant } = useApp()
   const dining = !!meal
   const pinned = useRef<Center | null>(null)
   const moving = useRef(false)
   const [centerName, setCenterName] = useState('')
   const [kind, setKind] = useState<SearchKind>('address')
   const results = useRef<HTMLDivElement>(null)
-  const [restaurant, setRestaurant] = useState<Place | null>(null)
+  const [restaurant, setRestaurant] = useState<Restaurant | null>(null)
   const container = useRef<HTMLDivElement>(null)
   const map = useRef<AMap.Map | null>(null)
   const sdk = useRef<MapSDK | null>(null)
   const markers = useRef<AMap.Marker[]>([])
-  const pending = useRef<{ id: number; timer?: number }>({ id: 0 })
+  const pending = useRef<{ id: number; timer?: number; controller?: AbortController }>({ id: 0 })
   const [category, setCategory] = useState(0)
   const [resultLabel, setResultLabel] = useState('等待搜索')
   const [selected, setSelected] = useState('')
@@ -82,6 +86,7 @@ function MapView({ meal, expired }: { meal: MealSearch; expired: boolean }) {
       instance.on('dragstart', () => {
         pinned.current = null
         requests.id++
+        requests.controller?.abort()
         window.clearTimeout(requests.timer)
         setBusy(false)
         setCenterName('')
@@ -104,6 +109,7 @@ function MapView({ meal, expired }: { meal: MealSearch; expired: boolean }) {
       cancelled = true
       requests.id++
       window.clearTimeout(timeout)
+      requests.controller?.abort()
       window.clearTimeout(requests.timer)
       instance?.destroy()
       map.current = null
@@ -147,7 +153,7 @@ function MapView({ meal, expired }: { meal: MealSearch; expired: boolean }) {
     })
   }
 
-  function selectPlace(place: Place, kind: SearchKind, resultCategory = category) {
+  function selectPlace(place: Place, kind: SearchKind) {
     if (!map.current || !sdk.current) return
     const point = pointOf(place.location)
     setSelected(place.id)
@@ -158,7 +164,7 @@ function MapView({ meal, expired }: { meal: MealSearch; expired: boolean }) {
     } else {
       // Previewing a result must not silently change the next query's origin.
       map.current.setZoomAndCenter(16, point, true)
-      if (meal && (kind === 'dish' || resultCategory === 0)) setRestaurant(place)
+      if (meal && kind === 'dish' && place.restaurant) setRestaurant(place.restaurant)
     }
   }
 
@@ -187,34 +193,26 @@ function MapView({ meal, expired }: { meal: MealSearch; expired: boolean }) {
     const categoryInfo = CATEGORIES[index]
     const label = kind === 'dish' ? term + '相关餐厅' : nearby ? categoryInfo.label : '地点搜索'
     const id = ++pending.current.id
+    pending.current.controller?.abort()
     window.clearTimeout(pending.current.timer)
     setCategory(index)
     setKind(kind)
     clearResults()
     setBusy(true)
-    setMessage('正在查询高德地点数据…')
-    const service = new api.PlaceSearch({ pageSize: center ? 25 : 10, ...(center ? { type: categoryInfo.type } : {}) })
-    const timeout = window.setTimeout(() => {
-      if (pending.current.id === id) { pending.current.id++; setBusy(false); setMessage('地点查询超时，请重试。') }
-    }, 15000)
-    pending.current.timer = timeout
-    const callback = (status: string, result: Parameters<typeof normalizePlaces>[0]) => {
-      window.clearTimeout(timeout)
-      if (pending.current.id !== id || map.current !== instance) return
+    const current = () => pending.current.id === id && map.current === instance
+    const show = (found: Place[], summary?: string) => {
+      if (!current()) return
       setBusy(false)
-      if (status !== 'complete' && status !== 'no_data') { setMessage('高德地点查询失败，请检查权限、额度与网络。'); return }
-      const raw = status === 'complete' ? normalizePlaces(result) : []
-      const found = center ? nearbyPlaces(raw, center, categoryInfo.type, term).slice(0, 10) : raw
       setPlaces(found)
       setResultLabel(label)
       setUpdated(new Date().toLocaleTimeString())
-      setMessage(!found.length
-        ? kind === 'dish' ? '附近暂无相关结果，可点“全部餐饮”扩大品类。' : '未找到匹配地点，请更换关键词或区域。'
+      setMessage(summary || (!found.length
+        ? '未找到匹配地点，请更换关键词或区域。'
         : center ? `找到 ${found.length} 个${label}，按直线距离排序。`
-          : meal ? `选一个地点，在附近找“${meal.term}”。` : '选一个地点作为周边搜索中心。')
+          : meal ? `选一个地点，在附近找“${meal.term}”。` : '选一个地点作为周边搜索中心。'))
       markers.current = found.map((place, i) => {
         const marker = new api.Marker({ position: place.location, title: place.name, content: `<span class="explore-marker">${i + 1}</span>`, offset: new api.Pixel(-18, -18) })
-        marker.on('click', () => { if (pending.current.id === id) selectPlace(place, kind, index) })
+        marker.on('click', () => { if (pending.current.id === id) selectPlace(place, kind) })
         return marker
       })
       if (found.length) {
@@ -228,6 +226,35 @@ function MapView({ meal, expired }: { meal: MealSearch; expired: boolean }) {
         instance.setZoomAndCenter(15, center.point, true)
         setArea(`本次查询以${center.name}为中心，半径 1.5 公里。`)
       } else setArea(`本次搜索：${term}`)
+    }
+    if (kind === 'dish' && center && term) {
+      setMessage('高德 MCP 正在查找餐厅并核对人均价…')
+      const controller = new AbortController()
+      pending.current.controller = controller
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(21000)])
+      recommend(api, center, term, limit, parseDiet(profile?.dietaryNotes ?? '').noSpicy, signal)
+        .then(({ places, summary }) => show(places, summary))
+        .catch(error => {
+          if (!current()) return
+          setBusy(false)
+          setMessage(signal.aborted ? '高德 MCP 查询超时，请重试。' :
+            error instanceof Error && /^(本机|高德 MCP|餐厅请求)/.test(error.message) ? error.message : '无法获取高德 MCP 数据，请重试。')
+        })
+      return
+    }
+    setMessage('正在查询高德地点数据…')
+    const service = new api.PlaceSearch({ pageSize: center ? 25 : 10, ...(center ? { type: categoryInfo.type } : {}) })
+    const timeout = window.setTimeout(() => {
+      if (current()) { pending.current.id++; setBusy(false); setMessage('地点查询超时，请重试。') }
+    }, 15000)
+    pending.current.timer = timeout
+    const callback = (status: string, result: Parameters<typeof normalizePlaces>[0]) => {
+      window.clearTimeout(timeout)
+      if (!current()) return
+      setBusy(false)
+      if (status !== 'complete' && status !== 'no_data') { setMessage('高德地点查询失败，请检查权限、额度与网络。'); return }
+      const raw = status === 'complete' ? normalizePlaces(result) : []
+      show(center ? nearbyPlaces(raw, center, categoryInfo.type).slice(0, 10) : raw)
     }
     if (center) service.searchNearBy(term ?? '', new api.LngLat(...center.point), RADIUS, callback)
     else service.search(term!, callback)
@@ -257,8 +284,8 @@ function MapView({ meal, expired }: { meal: MealSearch; expired: boolean }) {
         </form>
         {meal && <div className="dish-context">
           <div><strong>{meal.label} · {meal.meal.name}</strong><Link to={`/meals#meal-${meal.slot}`}>返回餐单 ↗</Link></div>
-          <p title={profile?.dietaryNotes}>示例 ¥{meal.meal.price} · 日预算 ¥{profile?.dailyBudget} · {profile?.dietaryNotes || '无特殊忌口'}</p>
-          <p>按“{meal.term}”搜索，菜品、价格和忌口请到店核实。</p>
+          <p title={profile?.dietaryNotes}>本餐 ¥{limit} 内 · 日预算 ¥{profile?.dailyBudget} · {profile?.dietaryNotes || '无特殊忌口'}</p>
+          <p>高德 MCP 搜“{meal.term}” · 菜品、价格和忌口请核实</p>
         </div>}
         {expired && <Link className="dish-context" to="/meals">餐单已变化，请返回重新选择 ↗</Link>}
         <div className="explore-filters" aria-label="地点分类">{CATEGORIES.map((item, index) => <button key={item.label} className={kind === 'category' && category === index ? 'active' : ''} aria-pressed={kind === 'category' && category === index} disabled={state !== 'ready' || busy} onClick={() => search('category', index)}><MapIcon name={item.icon} />{item.label}</button>)}</div>
@@ -271,19 +298,29 @@ function MapView({ meal, expired }: { meal: MealSearch; expired: boolean }) {
           {(state === 'setup' || state === 'error') && <button className="btn ghost sm" onClick={() => { setState('loading'); setMessage('正在重新连接…'); setAttempt(a => a + 1) }}>重新连接地图</button>}
         </div>
         {meal && restaurant && <Link className="return-restaurant" to={`/meals#meal-${meal.slot}`}
-          state={{ restaurant: { name: restaurant.name, address: restaurant.address, day: meal.day, slot: meal.slot, dish: meal.meal.id } }}>
+          onClick={() => chooseRestaurant(meal.slot, restaurant)}>
           选「{restaurant.name}」返回餐单 ↗
         </Link>}
         <div className="explore-result-count"><span>{places.length} 处发现</span><span>{resultLabel}</span></div>
         <div className="explore-result-list" ref={results}>
-          {!places.length && <div className="explore-empty"><MapIcon name="map" /><h2>{busy ? '寻找附近的好去处' : '从一个地点开始'}</h2><p>搜索城市、街道或店名，将地图移到想探索的位置，再搜索此区域。</p><span>餐厅 · 咖啡 · 公园 · 运动</span></div>}
-          {places.map((place, index) => <button className={`explore-place ${selected === place.id ? 'selected' : ''}`} key={place.id} onClick={() => selectPlace(place, kind)}><div className="explore-place-meta"><span>地点 {String(index + 1).padStart(2, '0')}{place.distanceMeters != null && ` · ${place.distanceMeters} 米`}</span><span>高德地图</span></div><h2>{place.name}</h2><p><MapIcon name="pin" />{place.address || '暂无详细地址'}</p><div className="explore-place-bottom"><span>{selected === place.id ? '正在地图中查看' : kind === 'address' && meal ? '选这里，查附近餐厅' : '在地图中查看'}</span><span>↗</span></div></button>)}
+          {!places.length && <div className="explore-empty"><MapIcon name="map" /><h2>{busy ? '寻找附近的好去处' : '从一个地点开始'}</h2><p>{kind === 'dish' ? '可更换地点重试，或返回餐单调整预算与饮食档案。' : '搜索城市、街道或店名，将地图移到想探索的位置，再搜索此区域。'}</p><span>餐厅 · 咖啡 · 公园 · 运动</span></div>}
+          {places.map((place, index) => <button className={`explore-place ${selected === place.id ? 'selected' : ''}`} key={place.id} onClick={() => selectPlace(place, kind)}>
+            <div className="explore-place-meta"><span>地点 {String(index + 1).padStart(2, '0')}{place.distanceMeters != null && ` · ${place.distanceMeters} 米`}</span><span>{place.restaurant ? '高德 MCP' : '高德地图'}</span></div>
+            <h2>{place.name}</h2>
+            {place.restaurant && <div className="dining-price">
+              <strong>{place.restaurant.cost === null ? '人均未知 · 先核价' : '人均约 ¥' + place.restaurant.cost}</strong>
+              {place.restaurant.rating && <span>★ {place.restaurant.rating}</span>}
+              <span>{meal?.term}相关</span>
+            </div>}
+            <p><MapIcon name="pin" />{place.address || '暂无详细地址'}</p>
+            <div className="explore-place-bottom"><span>{selected === place.id ? '正在地图中查看' : place.restaurant ? '查看并选择这家店' : kind === 'address' && meal ? '选这里，查附近餐厅' : '在地图中查看'}</span><span>↗</span></div>
+          </button>)}
         </div>
         <footer className="explore-panel-footer"><span>✓ 高德地点数据</span><span>{updated ? `${updated} 更新` : '在线查询'}</span></footer>
       </aside>
       <div className="explore-map-actions"><div><button aria-label="放大地图" disabled={state !== 'ready'} onClick={() => map.current?.zoomIn()}>+</button><button aria-label="缩小地图" disabled={state !== 'ready'} onClick={() => map.current?.zoomOut()}>−</button></div><button aria-label="定位我的位置" disabled={state !== 'ready' || busy} onClick={locate}><MapIcon name="locate" /></button></div>
       <p className="explore-map-note">发现身边，不必走远</p>
-      <details className="explore-data-note"><summary>地图与数据说明</summary><p>{area}</p><p>点击定位后由浏览器和高德处理位置，不保存到个人档案。地点资料以高德更新为准，不代表实时营业或价格，也未验证饮食忌口。</p></details>
+      <details className="explore-data-note"><summary>地图与数据说明</summary><p>{area}</p><p>选址后仅向高德发送中心点和搜索词。MCP 优先核对最多 6 家相关餐饮候选，按店名与类型筛选，价格未知的排后。选店仅保存商家信息。地点资料以高德更新为准，不代表实时营业或价格，也未验证饮食忌口。</p></details>
     </main>
   </div>
 }

@@ -1,3 +1,4 @@
+import type { Restaurant } from '../data/dining'
 import AMapLoader from '@amap/amap-jsapi-loader'
 import type {} from '@amap/amap-jsapi-types'
 
@@ -9,6 +10,7 @@ export interface Place {
   type?: string
   typecode?: string
   distanceMeters?: number
+  restaurant?: Restaurant
   location: AMap.LngLat
 }
 interface SearchResult { poiList?: { pois?: Place[] } }

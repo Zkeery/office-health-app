@@ -56,7 +56,7 @@ test('随机生成与换餐始终满足硬约束，极端比例只作偏好', ()
 })
 
 const { AppContext } = await import('../src/store/AppContext.tsx')
-const { mealMapLink, resolveMealSearch } = await import('../src/data/mealSearch.ts')
+const { mealMapLink, mealLimit, resolveMealSearch } = await import('../src/data/mealSearch.ts')
 const { MealCard } = await import('../src/components/MealCard.tsx')
 
 test('整日换餐无替代时返回原计划，有替代时保证更换且保留确认记录', () => {
@@ -77,11 +77,12 @@ test('整日换餐无替代时返回原计划，有替代时保证更换且保�
 
 test('全目录可从餐次关联菜品关键词，备注和预算不写入网址，过期链接不沿用', () => {
   for (const item of MEAL_CATALOG) {
-    const plan = { date, [item.meal]: item, confirmed: {}, rules: { note: '私人备注', budget: 89 } }
+    const plan = { date, [item.meal]: item, confirmed: {}, rules: { note: '不吃辣', budget: 89 } }
     const url = new URL(mealMapLink(plan, item.meal), 'http://localhost')
     assert.deepEqual([...url.searchParams.keys()], ['meal', 'dish', 'day'])
     const linked = resolveMealSearch(url.search, plan, date)
     assert.equal(linked.meal.id, item.id)
+    assert.equal(resolveMealSearch(url.search, plan, date, '私人备注'), null)
     assert(linked.term && linked.term !== item.restaurant)
     assert.equal(resolveMealSearch(url.search, plan, '2026-09-10'), null)
     assert.equal(resolveMealSearch(url.search, { ...plan, [item.meal]: null }, date), null)
@@ -89,23 +90,61 @@ test('全目录可从餐次关联菜品关键词，备注和预算不写入网�
   }
 })
 
-test('备选餐厅只显示在对应日期和菜品卡片，不自动确认用餐', () => {
-  const plan = generateDayMeals(80, DEFAULT_RATIOS, '纯素', date)
-  const value = { ...state(), todayMeals: plan }
-  const restaurant = { name: '测试素食店', address: '示例路', slot: 'lunch', day: date, dish: plan.lunch.id }
-  const render = choice => renderToStaticMarkup(createElement(MemoryRouter, {
-    initialEntries: [{ pathname: '/meals', state: { restaurant: choice } }],
-  }, createElement(AppContext.Provider, { value }, createElement(MealCard, {
-    meal: plan.lunch, slot: 'lunch', onConfirm: () => assert.fail('不自动确认'),
-  }))))
-  const html = render(restaurant)
-  assert.match(html, /找附近餐厅/)
+const { chooseRestaurantState } = await import('../src/store/mealState.ts')
+const shop = { id: 'shop', name: '测试素食店', address: '示例路', cost: 14, rating: 4.2 }
+
+test('餐厅关联对应日期及菜品，刷新后保留，不自动确认或写入定位', () => {
+  const initial = rollDay(state(80, '纯素'), date)
+  const plan = initial.todayMeals
+  const next = chooseRestaurantState(initial, 'lunch', { ...shop, point: [121, 31] }, plan, date)
+  assert.deepEqual(next.todayMeals.restaurants, { lunch: shop })
+  assert.equal(next.points, initial.points)
+  assert.deepEqual(next.todayMeals.confirmed, {})
+  const render = value => renderToStaticMarkup(createElement(MemoryRouter, null,
+    createElement(AppContext.Provider, { value }, createElement(MealCard, {
+      meal: value.todayMeals.lunch, slot: 'lunch', onConfirm: () => assert.fail('不自动确认'),
+    }))))
+  const html = render(JSON.parse(JSON.stringify(next)))
+  assert.match(render(initial), /找附近餐厅/)
+  assert.match(html, /重新选店/)
+  assert.doesNotMatch(html, /模拟餐厅/)
   assert.match(html, /备选餐厅 · 测试素食店/)
   assert.match(html, /我已用餐/)
-  assert.doesNotMatch(render({ ...restaurant, dish: 'old' }), /测试素食店/)
-  assert.doesNotMatch(render({ ...restaurant, day: '2025-01-01' }), /测试素食店/)
-  assert.deepEqual(plan.confirmed, {})
+  assert.doesNotMatch(render(rollDay(next, '2026-09-10')), /测试素食店/)
+  assert.equal(chooseRestaurantState(next, 'lunch', shop, plan, date), next)
+  assert.equal(chooseRestaurantState(initial, 'lunch', shop, plan, '2026-09-10'), initial)
+  assert.equal(chooseRestaurantState(initial, 'lunch', { ...shop, cost: 33 }, plan, date), initial)
+  const removed = chooseRestaurantState(next, 'lunch', null, next.todayMeals, date)
+  assert.doesNotMatch(render(removed), /测试素食店/)
 })
+
+test('换菜清理对应餐厅，已确认的餐次和商家不会被重新出餐覆盖', () => {
+  const initial = rollDay(state(120), date)
+  const dinner = chooseRestaurantState(initial, 'dinner', shop, initial.todayMeals, date)
+  const lunch = chooseRestaurantState(dinner, 'lunch', shop, dinner.todayMeals, date)
+  const confirmed = confirmMealState(lunch, 'lunch', date)
+  assert.equal(chooseRestaurantState(confirmed, 'lunch', null, confirmed.todayMeals, date), confirmed)
+  const swapped = swapMealState(confirmed, 'dinner', date)
+  assert.notEqual(swapped.todayMeals.dinner.id, confirmed.todayMeals.dinner.id)
+  assert.deepEqual(swapped.todayMeals.restaurants, { lunch: shop })
+  const regenerated = regenerate(confirmed, 125, DEFAULT_RATIOS, date)
+  assert.deepEqual(regenerated.todayMeals.restaurants, { lunch: shop })
+  assert.equal(regenerated.points, initial.points + 10)
+})
+
+test('按保存的餐次比例及其他餐次预留额计算上限，纯素优先检索素食', () => {
+  const plan = generateDayMeals(80, DEFAULT_RATIOS, '纯素', date)
+  const url = new URL(mealMapLink(plan, 'breakfast'), 'http://localhost')
+  assert.equal(resolveMealSearch(url.search, plan, date).term, '素食')
+  assert.equal(mealLimit(plan, 'lunch', 80), 32)
+  plan.rules.ratios = { breakfast: 10, lunch: 70, dinner: 20 }
+  assert.equal(mealLimit(plan, 'lunch', 80), 41)
+  plan.restaurants = { dinner: { ...shop, cost: 30 } }
+  assert.equal(mealLimit(plan, 'lunch', 80), 35)
+  plan.restaurants.dinner.cost = null
+  assert.equal(mealLimit(plan, 'lunch', 80), 41)
+})
+
 test('未知忌口与非法预算暂停生成', () => {
   for (const note of ['花生过敏', '不吃牛肉', '少油', '素食、鸡蛋过敏']) {
     const p = generateDayMeals(80, DEFAULT_RATIOS, note, date)

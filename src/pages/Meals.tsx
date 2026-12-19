@@ -118,7 +118,7 @@ function MealsForm() {
         </div>
 
         <div className="diet-preference"><span>饮食偏好</span><strong>{note || '无特殊要求'}</strong><Link to="/me">修改 ↗</Link></div>
-        <p className="hint budget-save-note">生成成功后保存预算，已确认用餐保持不变。</p>
+        <p className="hint budget-save-note">找店按已保存的分配额和当天剩余预算取较小值。重新生成会更新未确认餐次及其备选餐厅。</p>
         {minimum !== null && budget < minimum && <div role="status" className="summary-box">
           <p>当前示例菜单最低需要 ¥{minimum}/天，比输入预算多 ¥{minimum - budget}。这是菜单匹配限制。</p>
           {minimum <= 300 && <button type="button" className="btn ghost sm" onClick={() => { setBudget(minimum); setGenerationError('') }}>填入最低预算 ¥{minimum}</button>}

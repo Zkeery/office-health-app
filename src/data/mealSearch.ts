@@ -1,13 +1,7 @@
 import type { DayMealPlan, MealSlot } from '../types'
-import { SLOTS, MEAL_LABEL } from './meals'
-
-// Search terms describe a cuisine or dish, never the simulated restaurant or profile text.
-const keywords: Record<string, string> = {
-  d1: '粥', d2: '三明治', d3: '拌面', d4: '小笼包', d15: '酸奶', d16: '豆浆',
-  d5: '黄焖鸡', d6: '牛肉面', d7: '便当', d8: '麻辣香锅', d9: '轻食', d17: '咖喱',
-  d18: '盖饭', v1: '素食', d10: '酸菜鱼', d11: '素食', d12: '汉堡', d13: '炒饭',
-  d14: '面馆', d19: '汤', d20: '川菜',
-}
+import { splitBudget } from './mealBudget'
+import { DEFAULT_RATIOS, parseDiet, SLOTS, MEAL_LABEL } from './meals'
+import { keywords } from './dining'
 
 export function mealMapLink(plan: DayMealPlan, slot: MealSlot) {
   const meal = plan[slot]
@@ -15,11 +9,23 @@ export function mealMapLink(plan: DayMealPlan, slot: MealSlot) {
   return '/map?' + new URLSearchParams({ meal: slot, dish: meal.id, day: plan.date })
 }
 
-export function resolveMealSearch(query: string, plan: DayMealPlan | null, today: string) {
+export function resolveMealSearch(query: string, plan: DayMealPlan | null, today: string, note = plan?.rules?.note ?? '') {
   const params = new URLSearchParams(query)
   const slot = SLOTS.find(key => key === params.get('meal'))
   if (!slot || !plan || plan.confirmed[slot] || today !== plan.date || params.get('day') !== today) return null
   const meal = plan[slot]
   if (!meal || meal.id !== params.get('dish') || !Object.hasOwn(keywords, meal.id)) return null
-  return { slot, label: MEAL_LABEL[slot], meal, term: keywords[meal.id], day: today }
+  const diet = parseDiet(note)
+  if (diet.unsupported) return null
+  return { slot, label: MEAL_LABEL[slot], meal, term: diet.vegetarian ? '素食' : keywords[meal.id], day: today }
+}
+
+export function mealEstimate(plan: DayMealPlan, slot: MealSlot) {
+  return plan.restaurants?.[slot]?.cost ?? plan[slot]?.price ?? 0
+}
+
+export function mealLimit(plan: DayMealPlan, slot: MealSlot, daily: number) {
+  const share = splitBudget(daily, plan.rules?.ratios ?? DEFAULT_RATIOS)[slot]
+  const reserved = SLOTS.filter(s => s !== slot).reduce((total, s) => total + mealEstimate(plan, s), 0)
+  return Math.max(0, Math.min(share, Math.round((daily - reserved) * 100) / 100))
 }

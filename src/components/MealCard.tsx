@@ -1,6 +1,6 @@
-import { Link, useLocation } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { useApp } from '../store/AppContext'
-import { mealMapLink } from '../data/mealSearch'
+import { mealLimit, mealMapLink } from '../data/mealSearch'
 import type { MealItem, MealSlot } from '../types'
 import { MEAL_LABEL } from '../data/meals'
 
@@ -23,8 +23,9 @@ export function MealCard({
   showActions?: boolean
   blocked?: boolean
 }) {
-  const { todayMeals } = useApp()
-  const choice = useLocation().state?.restaurant
+  const { todayMeals, profile, chooseRestaurant } = useApp()
+  const choice = todayMeals?.restaurants?.[slot]
+  const limit = todayMeals && mealLimit(todayMeals, slot, profile?.dailyBudget ?? 60)
   const mapLink = todayMeals && mealMapLink(todayMeals, slot)
   if (!meal) {
     return (
@@ -42,7 +43,7 @@ export function MealCard({
         {meal.spicy ? <span className="pill warn">微辣</span> : <span className="pill ok">不辣</span>}
       </div>
       <h3 className="meal-name">{meal.name}</h3>
-      <p className="meal-rest">{meal.restaurant} · 模拟餐厅</p>
+      <p className="meal-rest">{choice ? '示例菜品与参考价，非商家菜单' : meal.restaurant + ' · 模拟餐厅'}</p>
       <div className="meal-meta">
         <span className="price">¥{meal.price}</span>
         {budget != null && <span className="budget-hint">预算 ¥{budget}</span>}
@@ -54,12 +55,16 @@ export function MealCard({
           ))}
         </div>
       </div>
-      {choice && choice.day === todayMeals?.date && choice.slot === slot && choice.dish === meal.id &&
-        <p className="meal-choice">备选餐厅 · {choice.name}<br />{choice.address} · 请到店核实菜品和价格</p>}
+      {choice && <div className="meal-choice">
+        <strong>{confirmed ? '已选餐厅' : '备选餐厅'} · {choice.name}</strong>
+        <div>{choice.address || '暂无门牌地址'}</div>
+        <div>高德 MCP · {choice.cost === null ? '人均未知' : '人均约 ¥' + choice.cost} · 菜品和忌口请核实</div>
+        {!confirmed && <button type="button" className="link" onClick={() => chooseRestaurant(slot, null)}>移除备选</button>}
+      </div>}
       {showActions && (
         <div className="meal-actions">
           {mapLink && !confirmed && !blocked && <Link className="meal-find" to={mapLink}
-            aria-label={`找附近餐厅 · ${meal.name}`}>找附近餐厅 ↗</Link>}
+            aria-label={`${choice ? '重新选店' : '找附近餐厅'} · ${meal.name}`}>{choice ? '重新选店' : '找附近餐厅'} · ¥{limit} 内 ↗</Link>}
           {onSwap && !confirmed && (
             <button type="button" className="btn ghost sm" onClick={onSwap}>
               换一餐

@@ -1,6 +1,8 @@
 import type { Place } from './amap'
 
-export const RADIUS = 1500
+import { matchesDish, SEARCH_RADIUS, type RestaurantDetail } from '../data/dining.ts'
+
+export const RADIUS = SEARCH_RADIUS
 export const CATEGORIES = [
   { label: '全部餐饮', type: '050000', icon: 'food' },
   { label: '咖啡茶饮', type: '050500|050600|050700', icon: 'cup' },
@@ -38,28 +40,6 @@ export function isPark(place: Place) {
   return (parkType || !!code || /公园$/.test(name)) && !/公园[-·]/.test(name)
 }
 
-// AMap keyword search can include unrelated businesses. Use public POI names and
-// categories as relevance signals, never as evidence of pricing or ingredients.
-const related: Record<string, RegExp> = {
-  素食: /素食|素斋|素面|素味|素菜|蔬食|素膳|斋菜|vegan|vegetarian/i,
-  拌面: /拌面|面馆|面店|面庄|面条|面食|面家|面坊/,
-  牛肉面: /牛肉面|拉面|牛腩面|面馆/,
-  面馆: /面馆|面食|面店|拉面|面条|面家|面庄/,
-  轻食: /轻食|沙拉|salad/i,
-  盖饭: /盖饭|盖浇|快餐|便当|小碗菜/,
-  便当: /便当|简餐|快餐|盒饭/,
-  川菜: /川菜|四川|川味|川渝|川香/,
-  汉堡: /汉堡|burger|麦当劳|肯德基/i,
-  小笼包: /小笼|包子|点心/,
-  豆浆: /豆浆|早餐|早饭|油条/,
-  三明治: /三明治|三文治|sandwich|赛百味/i,
-}
-
-export function matchesDish(place: Place, term: string) {
-  const description = [place.name, place.type].join(' ')
-  return related[term]?.test(description) ?? description.includes(term)
-}
-
 export function nearbyPlaces(places: Place[], center: Center, type: string, term = '') {
   return places.flatMap(place => {
     if (type === '110101' && !isPark(place)) return []
@@ -68,4 +48,18 @@ export function nearbyPlaces(places: Place[], center: Center, type: string, term
     if (!Number.isFinite(distance) || distance > RADIUS) return []
     return [{ ...place, distanceMeters: Math.round(distance) }]
   }).sort((a, b) => a.distanceMeters - b.distanceMeters)
+}
+
+// Keep price-unknown candidates separate from known affordable restaurants.
+export function rankRestaurants(rows: RestaurantDetail[], center: Center, term: string, limit: number, noSpicy: boolean) {
+  let above = 0
+  const matches = rows.flatMap(row => {
+    const distance = meters(center.point, row.point)
+    if (!Number.isFinite(distance) || distance > RADIUS || !matchesDish(row, term)) return []
+    if (noSpicy && /辣|麻婆|川菜|川味|川香|川渝|湘菜|重庆火锅|麻椒|藤椒/.test(row.name + row.type)) return []
+    if (row.cost !== null && row.cost > limit) { above++; return [] }
+    return [{ ...row, distanceMeters: Math.round(distance) }]
+  }).sort((a, b) => Number(a.cost === null) - Number(b.cost === null) ||
+    a.distanceMeters - b.distanceMeters || (b.rating ?? 0) - (a.rating ?? 0))
+  return { matches, above }
 }

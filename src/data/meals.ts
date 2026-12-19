@@ -61,7 +61,11 @@ export function planTotal(plan: DayMealPlan | null) {
 export function generateDayMeals(totalBudget: number, ratios: Record<MealSlot, number>, note: string, date: string, previous?: DayMealPlan | null, replace = false): DayMealPlan {
   const fixed = previous?.date === date ? previous : null
   const plan: DayMealPlan = { date, breakfast: null, lunch: null, dinner: null, confirmed: { ...fixed?.confirmed }, rules: { budget: totalBudget, note, ratios: { ...ratios } } }
-  for (const slot of SLOTS) if (fixed?.confirmed[slot]) plan[slot] = fixed[slot]
+  for (const slot of SLOTS) if (fixed?.confirmed[slot]) {
+    plan[slot] = fixed[slot]
+    const saved = fixed.restaurants?.[slot]
+    if (saved) plan.restaurants = { ...plan.restaurants, [slot]: saved }
+  }
   if (!validBudget(totalBudget) || parseDiet(note).unsupported) return plan
   const pools = SLOTS.map(slot => plan[slot] ? [plan[slot]!] : MEAL_CATALOG.filter(m => m.meal === slot && fitsDiet(m, note)))
   const options: { meals: MealItem[]; score: number }[] = []

@@ -922,3 +922,8 @@ body { background: #efeee7; }
   .dining-map .return-restaurant { font-size: 12px; margin: 0 12px 6px; padding: 7px 9px; }
   .map-shell:has(.dining-map) { min-height: 704px; }
 }
+
+.dining-price { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; margin: 4px 0 7px; color: #576148; font-size: 12px; }
+.dining-price strong { color: #a7421e; font-size: 14px; }
+.meal-choice .link { margin-top: 5px; padding: 4px 0; font-size: 12px; border: 0; background: transparent; cursor: pointer; }
+.dining-map .explore-message { overflow-wrap: anywhere; }

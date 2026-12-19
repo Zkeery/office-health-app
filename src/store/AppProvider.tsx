@@ -4,7 +4,7 @@ import { EXERCISES } from '../data/exercises'
 import { addDaysISO, DEFAULT_RATIOS, todayISO } from '../data/meals'
 import { recordCheckIn } from './checkIn'
 import { weekPlansFrom } from '../data/weekPlans'
-import { rollDay, regenerate, matchesDisplayedMeal, confirmMealState, swapMealState } from './mealState'
+import { chooseRestaurantState, rollDay, regenerate, matchesDisplayedMeal, confirmMealState, swapMealState } from './mealState'
 import { AppContext, type AppContextValue, type ToastFn } from './AppContext'
 import { DEFAULT_STATE, STORAGE_KEY, readState, reconcileState, saveState } from './storage'
 
@@ -193,6 +193,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setMember,
     addPoints: award,
     saveMealPlan,
+    chooseRestaurant: (slot, restaurant) => setState(s => chooseRestaurantState(s, slot, restaurant, displayed)),
     swapMeal,
     updateProfile,
     confirmMeal,

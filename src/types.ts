@@ -1,3 +1,5 @@
+import type { Restaurant } from './data/dining'
+
 export type AgeBand = '22-28' | '29-35' | '36-45' | '46-55'
 export type SitHours = '6-8' | '8-10' | '10+'
 export type TakeoutFreq = '偶尔' | '每周3-4次' | '几乎每天'
@@ -30,6 +32,7 @@ export interface DayMealPlan {
   lunch: MealItem | null
   dinner: MealItem | null
   confirmed: Partial<Record<MealSlot, boolean>>
+  restaurants?: Partial<Record<MealSlot, Restaurant>>
   rules?: { budget: number; note: string; ratios: Record<MealSlot, number> }
 }
 

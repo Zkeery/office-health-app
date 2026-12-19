@@ -1,3 +1,4 @@
+import type { Restaurant } from '../data/dining'
 import { createContext, useContext } from 'react'
 import type { AppPersisted, DayMealPlan, CheckInRecord, MealSlot, OnboardingProfile, WeekDayPlan } from '../types'
 
@@ -13,6 +14,7 @@ export interface AppContextValue extends AppPersisted {
   setMember: (v: boolean) => void
   addPoints: (n: number, reason: string) => void
   saveMealPlan: (plan: DayMealPlan) => void
+  chooseRestaurant: (slot: MealSlot, restaurant: Restaurant | null) => void
   swapMeal: (slot: MealSlot) => void
   updateProfile: (profile: OnboardingProfile) => void
   confirmMeal: (slot: MealSlot) => void
