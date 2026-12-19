@@ -927,3 +927,17 @@ body { background: #efeee7; }
 .dining-price strong { color: #a7421e; font-size: 14px; }
 .meal-choice .link { margin-top: 5px; padding: 4px 0; font-size: 12px; border: 0; background: transparent; cursor: pointer; }
 .dining-map .explore-message { overflow-wrap: anywhere; }
+
+.search-center-dot { display: block; box-sizing: border-box; width: 20px; height: 20px; border: 3px solid white; border-radius: 50%; background: #1769cd; box-shadow: 0 0 0 9px #287bd62e, 0 2px 7px #14396966; }
+.position-confirm { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.explore-search button.explore-search-label { color: #305f92; font-weight: 600; border-right: 1px solid #dee6ef; }
+.explore-page .explore-message { color: #4e604a; }
+.explore-page button:disabled { opacity: .6; cursor: not-allowed; }
+.position-preview :is(.explore-result-list, .explore-result-count, .explore-panel-footer, .explore-search-area, .explore-filters) { display: none; }
+.position-preview .explore-results { height: fit-content; min-height: 0; }
+@media (min-width: 601px) and (max-width: 1000px) {
+  .position-preview .explore-results { top: auto; bottom: 18px; left: 18px; width: calc(100% - 140px); }
+  .position-preview :is(.explore-title, .explore-kicker) { display: none; }
+  .position-preview .explore-panel-head { padding: 8px 18px; }
+  .position-preview .explore-position { margin-top: 4px; }
+}

@@ -2,7 +2,6 @@ import type { Restaurant } from '../data/dining'
 import AMapLoader from '@amap/amap-jsapi-loader'
 import type {} from '@amap/amap-jsapi-types'
 
-type LocationResult = { position?: AMap.LngLat; accuracy?: number; location_type?: string }
 export interface Place {
   id: string
   name: string
@@ -22,9 +21,6 @@ export type MapSDK = typeof AMap & {
   Scale: new () => AMap.Control
   ToolBar: new () => AMap.Control
   PlaceSearch: new (options: { pageSize: number; type?: string; extensions?: string }) => PlaceSearch
-  Geolocation: new (options: Record<string, unknown>) => {
-    getCurrentPosition: (callback: (status: string, result: LocationResult) => void) => void
-  }
 }
 
 declare global {
@@ -44,7 +40,7 @@ async function loadSDK(key: string, timeoutMs: number): Promise<MapSDK> {
   let timer: number | undefined
   try {
     return await Promise.race([
-      loader.load({ key, version: '2.0', plugins: ['AMap.Scale', 'AMap.ToolBar', 'AMap.PlaceSearch', 'AMap.Geolocation'] }),
+      loader.load({ key, version: '2.0', plugins: ['AMap.Scale', 'AMap.ToolBar', 'AMap.PlaceSearch'] }),
       new Promise<never>((_, reject) => {
         timer = window.setTimeout(() => reject(new MapLoadTimeout()), timeoutMs)
       }),
