@@ -1,4 +1,4 @@
-import { deviceLocation, LocationError, type LocationPreview } from '../services/deviceLocation'
+import { deviceLocation, LocationError, manualPreview, type LocationPreview } from '../services/deviceLocation'
 import type { Restaurant } from '../data/dining'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
@@ -48,7 +48,8 @@ function MapView({ meal, expired, limit }: { limit: number; meal: MealSearch; ex
   const [districts, setDistricts] = useState<District[]>([])
   const pin = useRef<AMap.Marker | null>(null)
   const input = useRef<HTMLInputElement>(null)
-  const [preview, setPreview] = useState<LocationPreview | null>(null)
+  const [preview, setPreview] = useState<LocationPreview | Center | null>(null)
+  const reviewing = useRef(false)
   const [centerName, setCenterName] = useState('')
   const [kind, setKind] = useState<SearchKind>('address')
   const results = useRef<HTMLDivElement>(null)
@@ -93,7 +94,17 @@ function MapView({ meal, expired, limit }: { limit: number; meal: MealSearch; ex
       instance.addControl(new AMap.Scale())
       instance.on('movestart', () => { moving.current = true })
       instance.on('moveend', () => { moving.current = false })
+      instance.on('click', (event: { lnglat?: AMap.LngLat }) => {
+        if (cancelled || !reviewing.current || !event.lnglat) return
+        const point = manualPreview(pointOf(event.lnglat))
+        if (!point) return
+        setPreview(point)
+        drawPin(point)
+        setArea('手动选点尚未确认。')
+        setMessage('已调整蓝点，可继续点地图修改。确认后才查附近。')
+      })
       instance.on('dragstart', () => {
+        if (reviewing.current) return
         pinned.current = null
         dragged.current = true
         setRegion(null)
@@ -174,6 +185,7 @@ function MapView({ meal, expired, limit }: { limit: number; meal: MealSearch; ex
   }
 
   function changeLocation() {
+    reviewing.current = false
     setKind('address')
     pinned.current = null
     dragged.current = false
@@ -199,9 +211,10 @@ function MapView({ meal, expired, limit }: { limit: number; meal: MealSearch; ex
 
   function confirmPosition() {
     if (!preview || busy) return
+    reviewing.current = false
     focus(preview)
     setPreview(null)
-    setArea(`浏览器报告精度约 ${preview.accuracy} 米，蓝点为已确认的搜索中心。`)
+    setArea('accuracy' in preview ? `浏览器报告精度约 ${preview.accuracy} 米，蓝点为已确认的搜索中心。` : '已使用手动选点作为搜索中心。')
     if (meal) search('dish')
     else setMessage('已确认蓝点位置，可输入关键词或选择分类查附近。')
   }
@@ -235,12 +248,13 @@ function MapView({ meal, expired, limit }: { limit: number; meal: MealSearch; ex
       dragged.current = false
       setRegion(null)
       setCenterName('')
+      reviewing.current = true
       setPreview(fix)
       setKind('address')
       drawPin(fix)
       instance.setZoomAndCenter(16, fix.point, true)
       setArea('蓝点为设备估算位置，尚未用于周边查询。')
-      setMessage(`设备报告精度约 ${fix.accuracy} 米。请核对蓝点，偏差大可重选地点。`)
+      setMessage(`设备估算精度约 ${fix.accuracy} 米，实际可能有偏差。点地图可调整蓝点，确认后才查附近。`)
     } catch (error) {
       if (pending.current.id !== id || map.current !== instance) return
       if (controller.signal.aborted) {
@@ -468,7 +482,7 @@ function MapView({ meal, expired, limit }: { limit: number; meal: MealSearch; ex
       <button className="explore-search-area" disabled={state !== 'ready' || busy || !!preview} onClick={() => search(meal ? 'dish' : 'category')}><MapIcon name="search" />{locating ? '正在定位…' : busy ? '正在搜索…' : meal ? '附近找' + meal.term : '搜索此区域'}</button>
       <aside className="explore-results" aria-label="附近地点列表">
         <div className="explore-panel-head"><p className="explore-kicker">就在你附近</p><div className="explore-title"><h1>{meal ? '找附近餐厅' : '附近有好去处'}<span>·</span></h1><span>{region ? '区域内' : centerName ? '1.5 km' : '待选址'}</span></div>
-          <div className="explore-position"><span><i />{preview ? '待确认 · 设备定位' : centerName ? '中心 · ' + centerName : region ? '区域 · ' + region.name : '未选定搜索位置'}</span>{locating
+          <div className="explore-position"><span><i />{preview ? ('accuracy' in preview ? '待确认 · 设备定位' : '待确认 · 手动选点') : centerName ? '中心 · ' + centerName : region ? '区域 · ' + region.name : '未选定搜索位置'}</span>{locating
             ? <button onClick={() => pending.current.controller?.abort()}>取消定位</button>
             : <button onClick={() => locate()} disabled={state !== 'ready' || busy || !!preview}>定位我的位置</button>}</div>
           <p className="explore-message" role="status">{message}</p>
@@ -478,6 +492,7 @@ function MapView({ meal, expired, limit }: { limit: number; meal: MealSearch; ex
           </div>}
           {preview && <div className="position-confirm">
             <button type="button" className="btn primary sm" disabled={busy} onClick={confirmPosition}>确认使用此位置</button>
+            <button type="button" className="btn ghost sm" disabled={busy} onClick={() => map.current?.setZoomAndCenter(16, preview.point, true)}>蓝点居中</button>
             <button type="button" className="btn ghost sm" disabled={busy} onClick={changeLocation}>改用地标</button>
           </div>}
           {(state === 'setup' || state === 'error') && <button className="btn ghost sm" onClick={() => { setState('loading'); setMessage('正在重新连接…'); setAttempt(a => a + 1) }}>重新连接地图</button>}

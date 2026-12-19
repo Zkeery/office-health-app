@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { deviceLocation } from '../src/services/deviceLocation.ts'
+import { deviceLocation, manualPreview } from '../src/services/deviceLocation.ts'
 import { searchCenter } from '../src/services/nearby.ts'
 
 const position = (accuracy = 30, age = 0) => ({
@@ -232,4 +232,14 @@ test('非安全上下文、页面策略禁用和预先取消均不启动定位',
   await assert.rejects(deviceLocation(geo, never, signal(), { policy: { allowsFeature: () => false } }), /页面策略/)
   await assert.rejects(deviceLocation(geo, never, AbortSignal.abort()), /取消/)
   assert.equal(calls, 0)
+})
+
+test('手动校正只保留地图选点，不沿用设备精度或再次转换', () => {
+  const { longitude, latitude } = position().coords
+  const point = [longitude, latitude]
+  const selected = manualPreview(point)
+  assert.equal(selected.point, point)
+  assert.equal('accuracy' in selected, false)
+  assert.equal(manualPreview([NaN, latitude]), null)
+  assert.equal(manualPreview([longitude, Infinity]), null)
 })

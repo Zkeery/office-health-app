@@ -10,6 +10,11 @@ function valid(lng: number, lat: number) {
   return Number.isFinite(lng) && Number.isFinite(lat) && Math.abs(lng) <= 180 && Math.abs(lat) <= 90 && (lng !== 0 || lat !== 0)
 }
 
+// Map clicks need no conversion and have no device accuracy estimate.
+export function manualPreview(point: [number, number]): Center | null {
+  return valid(...point) ? { name: '手动选点', point } : null
+}
+
 export class LocationError extends Error {
   readonly canRetryStandard: boolean
 
