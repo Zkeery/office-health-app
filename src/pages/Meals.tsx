@@ -1,3 +1,4 @@
+import { StudioHeader } from '../components/StudioHeader'
 import { BudgetInput } from '../components/BudgetInput'
 import { Link } from 'react-router-dom'
 import { useState } from 'react'
@@ -28,6 +29,9 @@ function MealsForm() {
     const saved = todayMeals?.rules?.ratios
     return saved && validRatios(saved) ? saved : DEFAULT_RATIOS
   })
+  const savedRatios = todayMeals?.rules?.ratios ?? DEFAULT_RATIOS
+  const hasDraft = budget !== (profile?.dailyBudget ?? 60) || SLOTS.some(slot => ratios[slot] !== savedRatios[slot])
+  const [editing, setEditing] = useState(!todayMeals)
   const loading = false
   const note = profile?.dietaryNotes ?? ''
   const minimum = minimumMealBudget(note, todayMeals)
@@ -63,24 +67,21 @@ function MealsForm() {
     }
     setGenerationError('')
     saveMealPlan(candidate)
+    setEditing(false)
     showToast(replace ? '已更换餐单，已确认餐次保留' : '已保存预算和餐单，已确认餐次保留')
   }
   const issues = planIssues(todayMeals, profile?.dailyBudget ?? 60, note)
 
   return (
     <div className="page meals-redesign">
-      <header className="page-header meals-hero">
-        <div>
-          <p className="eyebrow">DAILY MENU · 今日餐单</p>
-          <h1>把三餐安排好，<br /><span>把时间留给生活。</span></h1>
-          <p className="muted sm">一份预算，三餐灵感。今天也要好好吃饭。</p>
-        </div>
-        <div className="meal-hero-art" aria-hidden="true"><div className="hero-orbit" /><div className="hero-plate"><span className="plate-greens" /><span className="plate-grain" /><span className="plate-tomato" /></div><span className="hero-sticker">好好吃饭<br /><b>DAY BY DAY</b></span></div>
-      </header>
+      <StudioHeader eyebrow={<>DAILY MENU · {todayISO()}</>} title="今日餐单" description="设置预算，按餐次找店。选好餐厅后，用餐记录仍需自己确认。" motif="food" />
 
       <div className="meals-workspace">
-      <section className="card meals-budget-panel">
-        <div className="budget-panel-heading"><span className="meal-step">01</span><div><h2>定个小预算</h2><p>按你的节奏，安排一天</p></div></div>
+      <button type="button" className="budget-toggle" aria-expanded={editing} aria-controls="budget-settings" onClick={() => setEditing(!editing)}>
+        <strong>预算与偏好 · ¥{profile?.dailyBudget ?? 60} / 天</strong><span>{editing ? '收起' : hasDraft ? '有修改未保存' : '调整'}</span>
+      </button>
+      <section className="card meals-budget-panel" id="budget-settings" data-editing={editing}>
+        <div className="budget-panel-heading"><div><h2>预算与偏好</h2><p>{hasDraft ? '有修改未保存，找店仍按原预算' : '生成后保存预算和分配比例'}</p></div></div>
         <label className="field">
           <span className="field-label">每日餐饮预算 <span className="budget-unit">CNY / 天</span></span>
           <div className="budget-wrap">
@@ -118,7 +119,7 @@ function MealsForm() {
         </div>
 
         <div className="diet-preference"><span>饮食偏好</span><strong>{note || '无特殊要求'}</strong><Link to="/me">修改 ↗</Link></div>
-        <p className="hint budget-save-note">找店按已保存的分配额和当天剩余预算取较小值。重新生成会更新未确认餐次及其备选餐厅。</p>
+        <p className="hint budget-save-note">找店按已保存的分配额和当天剩余预算取较小值。重新生成会清除未确认的备选餐厅。</p>
         {minimum !== null && budget < minimum && <div role="status" className="summary-box">
           <p>当前示例菜单最低需要 ¥{minimum}/天，比输入预算多 ¥{minimum - budget}。这是菜单匹配限制。</p>
           {minimum <= 300 && <button type="button" className="btn ghost sm" onClick={() => { setBudget(minimum); setGenerationError('') }}>填入最低预算 ¥{minimum}</button>}
@@ -127,7 +128,7 @@ function MealsForm() {
         {generationError && <p role="alert" className="err">{generationError}</p>}
         <div className="row gap wrap">
           <button type="button" className="btn primary grow" onClick={() => generate(false)} disabled={loading}>
-            {loading ? '生成中…' : '生成今日三餐  ↗'}
+            {loading ? '生成中…' : '生成今日三餐'}
           </button>
           <button type="button" className="btn ghost" onClick={() => generate(true)} disabled={loading || !todayMeals}>
             换未确认餐次
@@ -139,7 +140,7 @@ function MealsForm() {
       <MealStatus />
       <section className="section">
         <div className="section-head">
-          <h2>你的三餐灵感</h2><span className="menu-example-label">示例菜单</span>
+          <h2>三餐安排</h2><span className="menu-example-label">示例菜单</span>
         </div>
         {!todayMeals && !loading && <div className="empty-card">输入预算后点击生成</div>}
         {loading && <div className="empty-card">正在匹配菜品…</div>}

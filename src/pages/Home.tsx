@@ -1,10 +1,10 @@
+import { ExerciseTitle } from '../components/ExerciseTitle'
 import { StudioHeader } from '../components/StudioHeader'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { checkInPoints } from '../store/checkIn'
 import { useApp } from '../store/AppContext'
 import { MealCard } from '../components/MealCard'
-import { ProgressBar } from '../components/ProgressBar'
 import { CheckInModal } from '../components/CheckInModal'
 import { getExercise } from '../data/exercises'
 import { todayISO, planIssues } from '../data/meals'
@@ -23,7 +23,6 @@ export function Home() {
     weeklyCheckInTarget,
     todayCompletedExercises,
     checkIns,
-    points,
   } = useApp()
   const [checkOpen, setCheckOpen] = useState(false)
   const checkedToday = checkIns.some((c) => c.date === todayISO())
@@ -35,37 +34,27 @@ export function Home() {
   const todayPlan = weekPlans[0]
   const microIds = todayPlan?.exerciseIds ?? []
 
+  const confirmed = Object.values(todayMeals?.confirmed ?? {}).filter(Boolean).length
+  const moved = microIds.filter(id => todayCompletedExercises.includes(id)).length
   return (
     <div className="page studio-page home-page">
-      <StudioHeader eyebrow={<>TODAY · {todayISO()}</>} title="今天，也照顾好自己。" description={<>预算 ¥{profile?.dailyBudget ?? 60} · {profile?.dietaryNotes || '无特殊忌口'}。从一顿饭、一次伸展开始。</>} symbol="☀" />
-
-      <Link to="/map" className="home-map-banner"><span>⌖ 附近有好去处</span><span>探索真实餐厅 →</span></Link>
-
-      <section className="card highlight">
-        <div className="row between">
-          <div>
-            <p className="eyebrow">本周成就</p>
-            <ProgressBar
-              value={weekCheckInCount}
-              max={weeklyCheckInTarget}
-              label={`打卡 ${weekCheckInCount}/${weeklyCheckInTarget}`}
-            />
-          </div>
-          <div className="points-big">
-            <span className="num">{points}</span>
-            <span className="lab">积分</span>
-          </div>
-        </div>
+      <StudioHeader eyebrow={<>TODAY · {todayISO()}</>} title="今日安排" description={<>饮食重点 · {todayPlan?.dietFocus}　{profile?.dietaryNotes || '无特殊忌口'}</>} motif="day" />
+      <section className="day-overview" aria-label="今日进度和本周打卡">
+        <Link to="/meals"><span>已用餐</span><strong>{confirmed}<small> / 3 餐</small></strong></Link>
+        <Link to="/exercise"><span>计划内运动</span><strong>{moved}<small> / {microIds.length} 项</small></strong></Link>
+        <Link to="/week"><span>本周打卡</span><strong>{weekCheckInCount}<small> / {weeklyCheckInTarget} 天</small></strong></Link>
+        <button type="button" className="btn primary" onClick={() => setCheckOpen(true)}>
+          {checkedToday ? '查看今日打卡' : `立即打卡反馈 +${checkInPoints(isMember)}`}
+        </button>
       </section>
-
       <section className="section">
         <div className="section-head">
           <h2>今日餐单</h2>
           <Link to="/meals" className="link">
-            去出餐 →
+            调整餐单 →
           </Link>
         </div>
-        <MealStatus />
+        <MealStatus compact />
         {todayMeals ? (
           <div className="stack">
             {(['breakfast', 'lunch', 'dinner'] as MealSlot[]).map((slot) => (
@@ -87,9 +76,9 @@ export function Home() {
 
       <section className="section">
         <div className="section-head">
-          <h2>碎片运动</h2>
+          <h2>今日运动</h2>
           <Link to="/exercise" className="link">
-            全部 →
+            全部运动 →
           </Link>
         </div>
         <div className="stack">
@@ -101,32 +90,18 @@ export function Home() {
               <div key={id} className={`ex-mini ${done ? 'done' : ''}`}>
                 <span className="ex-ico">{ex.icon}</span>
                 <div className="grow">
-                  <strong>{ex.name}</strong>
+                  <strong><ExerciseTitle exercise={ex} /></strong>
                   <p className="muted sm">
                     {ex.durationMin} 分钟 · 约 {ex.calories} kcal
                   </p>
                 </div>
-                {done ? <span className="pill ok">已完成</span> : <Link className="btn sm primary" to={`/exercise#${id}`}>开始运动</Link>}
+                {done ? <span className="pill ok">已完成</span> : <Link className="btn sm ghost" to={`/exercise#${id}`}>开始运动</Link>}
               </div>
             )
           })}
         </div>
+        <Link to="/map" className="home-map-banner"><span>工位地图</span><span>查找附近餐厅与公园 →</span></Link>
       </section>
-
-      <button
-        type="button"
-        className="btn primary block cta"
-        onClick={() => setCheckOpen(true)}
-      >
-        {checkedToday ? '查看今日打卡' : `立即打卡反馈 +${checkInPoints(isMember)}`}
-      </button>
-
-      <p className="hint center">
-        今日饮食焦点：{todayPlan?.dietFocus}
-        {todayMeals &&
-          ` · 已确认 ${Object.values(todayMeals.confirmed).filter(Boolean).length}/3 餐`}
-      </p>
-
       <CheckInModal open={checkOpen} onClose={() => setCheckOpen(false)} />
     </div>
   )

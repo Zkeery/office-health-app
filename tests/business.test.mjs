@@ -349,3 +349,49 @@ test('首页与打卡弹窗的奖励提示和实际积分一致', () => {
     assert.equal(next.points - value.points, gain)
   }
 })
+
+const { Layout } = await import('../src/components/Layout.tsx')
+const { Exercise } = await import('../src/pages/Exercise.tsx')
+const { Meals } = await import('../src/pages/Meals.tsx')
+
+function renderWorkspace(Page, route, overrides = {}) {
+  const value = { ...state(), weekPlans: weekPlansFrom(date), todayCompletedExercises: [],
+    todayMeals: generateDayMeals(80, DEFAULT_RATIOS, '', date), weekCheckInCount: 1, ...overrides }
+  return renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: [route] },
+    createElement(AppContext.Provider, { value }, createElement(Page))))
+}
+
+test('五个主页面始终使用同一导航，餐次地图链接仍高亮地图', () => {
+  const routes = ['/', '/week', '/meals', '/exercise', '/map?meal=lunch']
+  for (const [index, route] of routes.entries()) {
+    const html = renderWorkspace(Layout, route)
+    const tabs = html.split('aria-label="主导航"')[1].split('</nav>')[0].match(/<a [^>]+>/g)
+    assert.equal(tabs.length, 6)
+    assert.equal(tabs.filter(t => t.includes('aria-current="page"')).length, 1)
+    assert.match(tabs[index], /aria-current="page"/)
+  }
+})
+
+test('今日与七日的计划完成数只计算计划内动作，运动列表保留全部项目', () => {
+  const ids = weekPlansFrom(date)[0].exerciseIds
+  const other = EXERCISES.find(ex => !ids.includes(ex.id))
+  const done = { todayCompletedExercises: [ids[0], other.id] }
+  const home = renderWorkspace(Home, '/', done)
+  const week = renderWorkspace(WeekPlan, '/week', done)
+  const exercise = renderWorkspace(Exercise, '/exercise', done)
+  assert.ok(home.includes('计划内运动</span><strong>1<small> / ' + ids.length))
+  assert.ok(week.includes('已做 1 / ' + ids.length))
+  assert.ok(week.includes('/exercise#' + ids[0]))
+  assert.ok(exercise.includes('今日完成 2 项'))
+  assert.equal(exercise.match(/<article /g)?.length, EXERCISES.length)
+  assert.equal(exercise.match(/今日已完成/g)?.length, 2)
+  assert.doesNotMatch(exercise, /确认完成|10 分钟 · 10 分钟/)
+})
+
+test('有餐单时手机预算默认折叠，三餐找店和确认入口仍可用', () => {
+  const html = renderWorkspace(Meals, '/meals')
+  assert.match(html, /aria-expanded="false" aria-controls="budget-settings"/)
+  assert.equal(html.match(/class="meal-find"/g)?.length, 3)
+  assert.equal(html.match(/我已用餐/g)?.length, 3)
+  assert.match(renderWorkspace(Meals, '/meals', { todayMeals: null }), /aria-expanded="true" aria-controls="budget-settings"/)
+})
