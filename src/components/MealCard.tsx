@@ -43,9 +43,9 @@ export function MealCard({
         {meal.spicy ? <span className="pill warn">微辣</span> : <span className="pill ok">不辣</span>}
       </div>
       <h3 className="meal-name">{meal.name}</h3>
-      <p className="meal-rest">{choice ? '示例菜品与参考价，非商家菜单' : meal.restaurant + ' · 模拟餐厅'}</p>
+      <p className="meal-rest">{choice ? '示例菜品与参考价，非商家菜单' : meal.restaurant === '平价示例' ? '平价示例 · 非商家报价' : meal.restaurant + ' · 模拟餐厅'}</p>
       <div className="meal-meta">
-        <span className="price">¥{meal.price}</span>
+        <span className="price">估算 ¥{meal.price}</span>
         {budget != null && <span className="budget-hint">预算 ¥{budget}</span>}
         <div className="tags">
           {meal.tags.map((t) => (

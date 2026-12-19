@@ -1,6 +1,22 @@
 import type { DayMealPlan, MealItem, MealSlot } from '../types'
 
+// Illustrative combinations and estimates, independent of live restaurant results.
+const budgetExamples: Omit<MealItem, 'restaurant' | 'tags'>[] = [
+  { id: 'p1', name: '馒头 + 无糖豆浆', price: 6, meal: 'breakfast', vegan: true, vegetarian: true, spicy: false },
+  { id: 'p2', name: '小米粥 + 水煮蛋', price: 7, meal: 'breakfast', vegan: false, vegetarian: true, spicy: false },
+  { id: 'p3', name: '玉米 + 豆浆', price: 8, meal: 'breakfast', vegan: true, vegetarian: true, spicy: false },
+  { id: 'p4', name: '土豆丝青菜盖饭', price: 10, meal: 'lunch', vegan: true, vegetarian: true, spicy: false },
+  { id: 'p5', name: '番茄炒蛋盖饭', price: 12, meal: 'lunch', vegan: false, vegetarian: true, spicy: false },
+  { id: 'p6', name: '香辣豆腐盖饭', price: 12, meal: 'lunch', vegan: true, vegetarian: true, spicy: true },
+  { id: 'p7', name: '鸡肉时蔬便当', price: 15, meal: 'lunch', vegan: false, vegetarian: false, spicy: false },
+  { id: 'p8', name: '青菜香菇素汤面', price: 10, meal: 'dinner', vegan: true, vegetarian: true, spicy: false },
+  { id: 'p9', name: '青菜蛋炒饭', price: 12, meal: 'dinner', vegan: false, vegetarian: true, spicy: false },
+  { id: 'p10', name: '香辣肉末拌面', price: 12, meal: 'dinner', vegan: false, vegetarian: false, spicy: true },
+  { id: 'p11', name: '豆干时蔬炒饭', price: 14, meal: 'dinner', vegan: true, vegetarian: true, spicy: false },
+]
+
 export const MEAL_CATALOG: MealItem[] = [
+  ...budgetExamples.map(item => ({ ...item, restaurant: '平价示例', tags: [item.vegan ? '纯素' : '平价'] })),
   { id: 'd1', vegetarian: false, vegan: false, name: '皮蛋瘦肉粥套餐', restaurant: '早一点粥铺', price: 12, meal: 'breakfast', spicy: false, tags: ['清淡', '快'] },
   { id: 'd2', vegetarian: false, vegan: false, name: '全麦三明治 + 豆浆', restaurant: '轻食站 LightBite', price: 18, meal: 'breakfast', spicy: false, tags: ['轻食'] },
   { id: 'd3', vegetarian: true, vegan: true, name: '葱油拌面', restaurant: '阿强面馆', price: 15, meal: 'breakfast', spicy: false, tags: ['面食'] },
@@ -33,12 +49,20 @@ export const MEAL_LABEL: Record<MealSlot, string> = {
 export const DEFAULT_RATIOS = { breakfast: 20, lunch: 40, dinner: 40 }
 
 export const SLOTS: MealSlot[] = ['breakfast', 'lunch', 'dinner']
-export const DIET_HELP = '支持：素食（蛋奶素）、纯素、不吃辣，可组合填写。其他备注暂不能核验，将暂停自动推荐；示例菜品不代表真实商家配方。'
+export const DIET_HELP = '支持素食（蛋奶素）、纯素、不吃辣。“吃辣”表示辣或不辣都可以。其他要求如无法核验，会暂停推荐。'
 
 export function parseDiet(note: string) {
-  const clean = note.trim()
-  const rest = clean.replace(/素食友好|蛋奶素|纯素|全素|素食|不吃辣|忌辣|不要辣|无辣|不辣|无特殊忌口|无忌口|无|[、，,；;\s+。]/g, '')
-  return { vegetarian: /素/.test(clean), vegan: /纯素|全素/.test(clean), noSpicy: /不吃辣|忌辣|不要辣|无辣|不辣/.test(clean), unsupported: rest.length > 0 }
+  // Match whole positive expressions only. Never remove “吃辣” from a restriction.
+  const terms = note.trim().split(/[、，,；;\s+。]+/).filter(Boolean)
+  const acceptsSpice = (term: string) => /^(辣|吃辣的?|能吃辣|可以吃辣|可吃辣)$/.test(term)
+  const restrictions = terms.filter(term => !acceptsSpice(term))
+  const noSpicy = restrictions.some(term => /不能吃辣|不吃辣|忌辣|不要辣|无辣|不辣/.test(term))
+  const unsupported = restrictions.some(term =>
+    term.replace(/素食友好|蛋奶素|纯素|全素|素食|不能吃辣|不吃辣|忌辣|不要辣|无辣|不辣|无特殊忌口|无忌口|无/g, '').length > 0)
+  return {
+    vegetarian: /素/.test(note), vegan: /纯素|全素/.test(note), noSpicy,
+    acceptsSpicy: !noSpicy && terms.some(acceptsSpice), unsupported,
+  }
 }
 
 export function validBudget(budget: number) {
@@ -58,7 +82,7 @@ export function planTotal(plan: DayMealPlan | null) {
 }
 
 // Ratios are preferences; total daily budget and dietary exclusions are hard constraints.
-export function generateDayMeals(totalBudget: number, ratios: Record<MealSlot, number>, note: string, date: string, previous?: DayMealPlan | null, replace = false): DayMealPlan {
+export function generateDayMeals(totalBudget: number, ratios: Record<MealSlot, number>, note: string, date: string, previous?: DayMealPlan | null, replace = false, draw = Math.random): DayMealPlan {
   const fixed = previous?.date === date ? previous : null
   const plan: DayMealPlan = { date, breakfast: null, lunch: null, dinner: null, confirmed: { ...fixed?.confirmed }, rules: { budget: totalBudget, note, ratios: { ...ratios } } }
   for (const slot of SLOTS) if (fixed?.confirmed[slot]) {
@@ -77,7 +101,7 @@ export function generateDayMeals(totalBudget: number, ratios: Record<MealSlot, n
     options.push({ meals, score })
   }
   options.sort((a, b) => a.score - b.score)
-  const selected = options[Math.floor(Math.random() * Math.min(4, options.length))]
+  const selected = options[Math.floor(draw() * Math.min(4, options.length))]
   if (!selected && replace && fixed && !planIssues(fixed, totalBudget, note).length) return fixed
   if (selected) SLOTS.forEach((slot, i) => { plan[slot] = selected.meals[i] })
   return plan

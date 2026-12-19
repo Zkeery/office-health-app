@@ -3,14 +3,14 @@ import type { AppPersisted, DayMealPlan, CheckInRecord, MealSlot, OnboardingProf
 import { EXERCISES } from '../data/exercises'
 import { addDaysISO, todayISO } from '../data/meals'
 import { recordCheckIn } from './checkIn'
-import { saveMenuDraft, startCycle, swapExerciseState, syncDay, updateSchedule, visibleWeek } from './planCycle'
+import { restoreSchedule, saveMenuDraft, startCycle, swapExerciseState, syncDay, updateSchedule, visibleWeek } from './planCycle'
 import { chooseRestaurantState, matchesDisplayedMeal, confirmMealState, swapMealState } from './mealState'
 import { AppContext, type AppContextValue, type ToastFn } from './AppContext'
 import { DEFAULT_STATE, STORAGE_KEY, readState, reconcileState, saveState } from './storage'
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [initial] = useState(readState)
-  const [state, setState] = useState<AppPersisted>(() => syncDay(initial ?? DEFAULT_STATE))
+  const [state, setState] = useState<AppPersisted>(() => restoreSchedule(initial ?? DEFAULT_STATE))
   const lastSaved = useRef(initial)
   const [storageError, setStorageError] = useState<'read' | 'write' | 'conflict' | null>(initial ? null : 'read')
   const date = state.todayMeals?.date ?? todayISO()

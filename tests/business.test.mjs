@@ -25,7 +25,7 @@ registerHooks({
     return next(url, context)
   },
 })
-const { generateDayMeals, DEFAULT_RATIOS, SLOTS, planTotal, planIssues, MEAL_CATALOG, fitsDiet, minimumMealBudget } = await import('../src/data/meals.ts')
+const { generateDayMeals, DEFAULT_RATIOS, SLOTS, planTotal, parseDiet, planIssues, MEAL_CATALOG, fitsDiet, minimumMealBudget } = await import('../src/data/meals.ts')
 const { regenerate, rollDay, confirmMealState, swapMealState } = await import('../src/store/mealState.ts')
 const { EXERCISES } = await import('../src/data/exercises.ts')
 const date = '2026-09-09'
@@ -35,7 +35,7 @@ test('20元素食不伪造三餐，报告菜单最低价格', () => {
   const plan = generateDayMeals(20, DEFAULT_RATIOS, '素食', date)
   assert.equal(planTotal(plan), 0)
   assert(SLOTS.every(slot => plan[slot] === null))
-  assert(planIssues(plan, 20, '素食').some(issue => issue.includes('¥52')))
+  assert(planIssues(plan, 20, '素食').some(issue => issue.includes('¥26')))
 })
 test('随机生成与换餐始终满足硬约束，极端比例只作偏好', () => {
   for (const note of ['', '素食', '纯素', '素食、不吃辣']) for (const budget of [20, 52, 60, 80, 300]) for (let i = 0; i < 30; i++) {
@@ -60,8 +60,8 @@ const { mealMapLink, mealLimit, resolveMealSearch } = await import('../src/data/
 const { MealCard } = await import('../src/components/MealCard.tsx')
 
 test('整日换餐无替代时返回原计划，有替代时保证更换且保留确认记录', () => {
-  const sole = generateDayMeals(80, DEFAULT_RATIOS, '纯素、不吃辣', date)
-  assert.equal(generateDayMeals(80, DEFAULT_RATIOS, '纯素、不吃辣', date, sole, true), sole)
+  const sole = generateDayMeals(26, DEFAULT_RATIOS, '纯素、不吃辣', date)
+  assert.equal(generateDayMeals(26, DEFAULT_RATIOS, '纯素、不吃辣', date, sole, true), sole)
   const original = generateDayMeals(80, DEFAULT_RATIOS, '', date)
   original.confirmed.lunch = true
   for (let i = 0; i < 40; i++) {
@@ -134,6 +134,9 @@ test('换菜清理对应餐厅，已确认的餐次和商家不会被重新出�
 
 test('按保存的餐次比例及其他餐次预留额计算上限，纯素优先检索素食', () => {
   const plan = generateDayMeals(80, DEFAULT_RATIOS, '纯素', date)
+  // Fix the other two prices so this test exercises both share and remainder caps.
+  plan.breakfast = MEAL_CATALOG.find(m => m.id === 'd3')
+  plan.dinner = MEAL_CATALOG.find(m => m.id === 'd11')
   const url = new URL(mealMapLink(plan, 'breakfast'), 'http://localhost')
   assert.equal(resolveMealSearch(url.search, plan, date).term, '素食')
   assert.equal(mealLimit(plan, 'lunch', 80), 32)
@@ -193,18 +196,18 @@ test('每项运动指导总时长等于卡片时长，包含具体动作', () =>
   }
 })
 
-test('40元不辣餐单显示52元门槛，达到门槛可生成完整三餐', () => {
-  assert.equal(minimumMealBudget('不吃辣', null, date), 52)
-  const unavailable = generateDayMeals(40, DEFAULT_RATIOS, '不吃辣', date)
-  assert(planIssues(unavailable, 40, '不吃辣').some(issue => issue.includes('还差 ¥12')))
-  const available = generateDayMeals(52, DEFAULT_RATIOS, '不吃辣', date)
+test('平价餐单低于最低预算时报告差额，达到门槛可生成完整三餐', () => {
+  assert.equal(minimumMealBudget('不吃辣', null, date), 26)
+  const unavailable = generateDayMeals(25, DEFAULT_RATIOS, '不吃辣', date)
+  assert(planIssues(unavailable, 25, '不吃辣').some(issue => issue.includes('还差 ¥1')))
+  const available = generateDayMeals(26, DEFAULT_RATIOS, '不吃辣', date)
   assert(SLOTS.every(slot => available[slot] && !available[slot].spicy))
-  assert.equal(planTotal(available), 52)
-  assert.deepEqual(planIssues(available, 52, '不吃辣'), [])
+  assert.equal(planTotal(available), 26)
+  assert.deepEqual(planIssues(available, 26, '不吃辣'), [])
   available.confirmed.lunch = true
   available.lunch = MEAL_CATALOG.find(m => m.id === 'd6')
-  assert.equal(minimumMealBudget('不吃辣', available, date), 62)
-  assert.equal(minimumMealBudget('不吃辣', available, '2026-09-10'), 52)
+  assert.equal(minimumMealBudget('不吃辣', available, date), 48)
+  assert.equal(minimumMealBudget('不吃辣', available, '2026-09-10'), 26)
   assert.equal(minimumMealBudget('花生过敏', available, date), null)
 })
 
@@ -396,7 +399,7 @@ test('有餐单时手机预算默认折叠，三餐找店和确认入口仍可�
   assert.match(renderWorkspace(Meals, '/meals', { todayMeals: null }), /aria-expanded="true" aria-controls="budget-settings"/)
 })
 
-const { syncDay, startCycle, swapExerciseState, updateSchedule, visibleWeek, review, saveMenuDraft } = await import('../src/store/planCycle.ts')
+const { restoreSchedule, syncDay, startCycle, swapExerciseState, updateSchedule, visibleWeek, review, saveMenuDraft } = await import('../src/store/planCycle.ts')
 const { reconcileState } = await import('../src/store/storage.ts')
 const { addDaysISO } = await import('../src/data/meals.ts')
 const cycleState = (options = {}) => syncDay({ ...state(), completedExercises: {}, checkIns: [],
@@ -596,7 +599,7 @@ test('未核验忌口、预算不足、跨日和过期草稿都不覆盖档案�
 })
 
 test('出餐页修改要求后不重置已确认餐厅、积分和打卡', () => {
-  const initial = cycleState({dietaryNotes:'纯素'})
+  const initial = cycleState({dietaryNotes:'纯素、不吃辣'})
   const selected = {...initial, todayMeals:{...initial.todayMeals,restaurants:{lunch:{id:'fixture'}}}}
   const confirmed = confirmMealState(selected,'lunch',date)
   const before = recordCheckIn(confirmed,{date,ate:true,moved:false,energy:3},date)
@@ -608,4 +611,64 @@ test('出餐页修改要求后不重置已确认餐厅、积分和打卡', () =>
   assert.deepEqual(next.todayMeals.restaurants,before.todayMeals.restaurants)
   assert.equal(next.points,before.points)
   assert.equal(next.checkIns,before.checkIns)
+})
+
+test('能吃辣只表示允许，不限制也不优先，不能覆盖其他忌口', () => {
+  for (const note of ['吃辣','辣','吃辣的','能吃辣','可以吃辣','可吃辣']) {
+    assert.equal(parseDiet(note).acceptsSpicy,true)
+    assert.equal(parseDiet(note).unsupported,false)
+    assert.equal(minimumMealBudget(note),minimumMealBudget(''))
+    assert.ok(MEAL_CATALOG.every(item=>fitsDiet(item,note)===fitsDiet(item,'')))
+    const plan = generateDayMeals(60,DEFAULT_RATIOS,note,date)
+    assert.ok(SLOTS.every(slot=>plan[slot]))
+    assert.deepEqual(planIssues(plan,60,note),[])
+  }
+  for(const note of ['不吃辣','不能吃辣','不吃辣、吃辣','忌辣']) {
+    assert.equal(parseDiet(note).noSpicy,true)
+    assert.equal(parseDiet(note).acceptsSpicy,false)
+    assert.ok(MEAL_CATALOG.filter(m=>m.spicy).every(m=>!fitsDiet(m,note)))
+  }
+  for(const note of ['辣椒过敏','吃辣，花生过敏','不能吃辣椒','吃辣、不吃牛肉','不 吃辣']) {
+    assert.equal(parseDiet(note).unsupported,true)
+    assert.equal(minimumMealBudget(note),null)
+  }
+  assert.ok(MEAL_CATALOG.every(m=>fitsDiet(m,'吃辣、纯素')===m.vegan))
+})
+
+test('平价搭配在预算内生成，未指定辣味优先时同一次抽取结果相同', () => {
+  for (const budget of [26,30,35,40,45,50,52,65]) {
+    for (const draw of [0,0.25,0.5,0.99]) {
+      const pick = note => generateDayMeals(budget,DEFAULT_RATIOS,note,date,null,false,()=>draw)
+      const a = pick('吃辣')
+      const b = pick('')
+      assert.deepEqual(SLOTS.map(slot=>a[slot].id),SLOTS.map(slot=>b[slot].id))
+      assert.ok(planTotal(a)<=budget)
+      assert.deepEqual(planIssues(a,budget,'吃辣'),[])
+    }
+  }
+  const current = cycleState({dailyBudget:30,dietaryNotes:'吃辣'})
+  const html = renderWorkspace(Meals,'/meals',current)
+  assert.equal(html.match(/估算 ¥/g)?.length,3)
+  assert.match(html,/非商家报价/)
+})
+
+test('旧版空餐单首次加载按原预算补回今天和后续日期，不覆盖已选菜品或历史', () => {
+  const a = cycleState({dailyBudget:30,dietaryNotes:'吃辣'})
+  const blank = m => ({...m,breakfast:null,lunch:null,dinner:null})
+  const legacy = { ...a, todayMeals:blank(a.todayMeals),cycle:{...a.cycle,
+    days:a.cycle.days.map((d,i)=>i>1 ? {...d,menu:blank(d.menu)} : d) } }
+  const current = restoreSchedule(legacy,date)
+  assert.equal(current.profile,legacy.profile)
+  assert.equal(current.cycle.days[1],legacy.cycle.days[1])
+  for(const m of [current.todayMeals,...current.cycle.days.slice(1).map(d=>d.menu)]) {
+    assert.deepEqual(planIssues(m,30,'吃辣'),[])
+    assert.ok(planTotal(m)<=30)
+  }
+  for(const field of ['mealHistory','completedExercises','points','checkIns']) assert.equal(current[field],legacy[field])
+  assert.equal(restoreSchedule(current,date),current)
+  assert.deepEqual(restoreSchedule(legacy,date),current)
+  for(const inputs of [{dailyBudget:20},{dietaryNotes:'花生过敏'}]) {
+    const blocked = cycleState(inputs)
+    assert.equal(restoreSchedule(blocked,date),blocked)
+  }
 })

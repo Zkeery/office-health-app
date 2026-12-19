@@ -1,5 +1,7 @@
 // Only these short category terms may leave the server, never profile text.
 export const keywords: Record<string, string> = {
+  p1: '豆浆', p2: '粥', p3: '豆浆', p4: '盖饭', p5: '盖饭', p6: '盖饭', p7: '便当',
+  p8: '面馆', p9: '炒饭', p10: '拌面', p11: '炒饭',
   d1: '粥', d2: '三明治', d3: '拌面', d4: '小笼包', d15: '酸奶', d16: '豆浆',
   d5: '黄焖鸡', d6: '牛肉面', d7: '便当', d8: '麻辣香锅', d9: '轻食', d17: '咖喱',
   d18: '盖饭', v1: '素食', d10: '酸菜鱼', d11: '素食', d12: '汉堡', d13: '炒饭',

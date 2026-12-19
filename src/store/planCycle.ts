@@ -1,6 +1,6 @@
 import { EXERCISES } from '../data/exercises'
 import { validRatios } from '../data/mealBudget'
-import { addDaysISO, DEFAULT_RATIOS, generateDayMeals, planIssues, todayISO } from '../data/meals'
+import { addDaysISO, DEFAULT_RATIOS, generateDayMeals, planIssues, SLOTS, todayISO } from '../data/meals'
 import { weekPlansFrom } from '../data/weekPlans'
 import type { AppPersisted, DayMealPlan, OnboardingProfile, PlanDay, WeekDayPlan } from '../types'
 import { rollDay } from './mealState'
@@ -81,6 +81,34 @@ export function startCycle(state: AppPersisted, date = todayISO()): AppPersisted
 export function syncDay(state: AppPersisted, date = todayISO()) {
   const current = rollDay(state, date)
   return current.cycle ? current : startCycle(current, date)
+}
+
+// On load, retry previously unfillable days once. Never reroll an existing choice.
+export function restoreSchedule(state: AppPersisted, date = todayISO()): AppPersisted {
+  const current = syncDay(state, date)
+  const { profile, cycle } = current
+  if (!current.onboarded || !profile || !cycle) return current
+  const { dailyBudget, dietaryNotes } = profile
+  function recover(menu: DayMealPlan) {
+    if (SLOTS.every(slot => menu[slot]) ||
+        SLOTS.some(slot => !menu.confirmed[slot] && (menu[slot] || menu.restaurants?.[slot]))) return menu
+    const rules = menu.rules
+    if (rules && (rules.budget !== dailyBudget || rules.note !== dietaryNotes || !validRatios(rules.ratios))) return menu
+    // All tabs migrating the same day should agree on the choice, even before a storage event.
+    const dayIndex = Date.parse(menu.date) / 86400000
+    const next = generateDayMeals(dailyBudget, rules?.ratios ?? DEFAULT_RATIOS, dietaryNotes,
+      menu.date, menu, false, () => (dayIndex % 4) / 4)
+    return planIssues(next, dailyBudget, dietaryNotes).length ? menu : next
+  }
+  const todayMeals = current.todayMeals && recover(current.todayMeals)
+  const days = cycle.days.map(day => {
+    if (day.date <= date || !day.menu) return day
+    const menu = recover(day.menu)
+    return menu === day.menu ? day : { ...day, menu }
+  })
+  const sameDays = days.every((day, i) => day === cycle.days[i])
+  if (todayMeals === current.todayMeals && sameDays) return current
+  return { ...current, todayMeals, cycle: sameDays ? cycle : { ...cycle, days } }
 }
 
 export function updateSchedule(state: AppPersisted, profile: OnboardingProfile, date: string, savedMenu?: DayMealPlan, replan = false): AppPersisted {

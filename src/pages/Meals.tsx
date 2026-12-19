@@ -7,6 +7,7 @@ import { useApp } from '../store/AppContext'
 import { MealCard } from '../components/MealCard'
 import {
   DEFAULT_RATIOS,
+  DIET_HELP,
   generateDayMeals,
   minimumMealBudget,
   todayISO,
@@ -110,8 +111,10 @@ function MealsForm() {
               aria-describedby="diet-feedback" onChange={e => { setDraftNote(e.target.value); setGenerationError('') }} />
           </label>
           <p id="diet-feedback" role="status" className={diet.unsupported ? 'err' : 'hint'}>
-            {diet.unsupported ? '有要求无法核验，暂时不能推荐三餐。当前支持素食（蛋奶素）、纯素、不吃辣，可组合填写。请保留必要忌口。'
-              : restrictions.length ? '将按' + restrictions.join('、') + '筛选示例菜品。' : '未设置饮食限制。可填写素食、纯素、不吃辣。'}
+            {diet.unsupported ? '有要求无法核验，请保留必要忌口。' + DIET_HELP : <>
+              {restrictions.length > 0 && '将按' + restrictions.join('、') + '筛选示例菜品。'}
+              {diet.acceptsSpicy ? '辣或不辣都可以，按预算搭配。' : !restrictions.length && DIET_HELP}
+            </>}
           </p>
           {draftNote !== savedNote && <button className="link" type="button" onClick={() => { setDraftNote(savedNote); setGenerationError('') }}>恢复原备注</button>}
         </div>
