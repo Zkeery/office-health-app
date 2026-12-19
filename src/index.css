@@ -915,7 +915,7 @@ body { background: #efeee7; }
   .dining-map .explore-map-actions { bottom: max(232px, calc(38% + 22px)); }
   .dining-map .explore-data-note { bottom: max(232px, calc(38% + 22px)); }
   .dining-map .explore-title, .dining-map .explore-panel-footer { display: none; }
-  .dining-map .explore-position span::after { content: ' · 1.5 km'; }
+  .dining-map .explore-canvas:not(.unpinned) .explore-position span::after { content: ' · 1.5 km'; }
   .dining-map .explore-panel-head { padding-top: 4px; }
   .dining-map .explore-position { margin-top: 5px; }
   .dining-map .explore-message { margin: 4px 0 7px; }
@@ -941,3 +941,5 @@ body { background: #efeee7; }
   .position-preview .explore-panel-head { padding: 8px 18px; }
   .position-preview .explore-position { margin-top: 4px; }
 }
+.explore-place.district-choice { padding-block: 12px; }
+.explore-place.district-choice h2 { margin-bottom: 0; }

@@ -6,21 +6,35 @@ export interface Place {
   id: string
   name: string
   address: string
+  adcode?: string
+  pname?: string
+  cityname?: string
+  adname?: string
   type?: string
   typecode?: string
   distanceMeters?: number
   restaurant?: Restaurant
   location: AMap.LngLat
 }
-interface SearchResult { poiList?: { pois?: Place[] } }
+export interface SearchResult { poiList?: { pois?: Place[] } }
 interface PlaceSearch {
   search: (keyword: string, callback: (status: string, result: SearchResult) => void) => void
   searchNearBy: (keyword: string, center: AMap.LngLat, radius: number, callback: (status: string, result: SearchResult) => void) => void
 }
+export interface District {
+  name: string
+  level: 'province' | 'city' | 'district'
+  adcode: string
+  center?: AMap.LngLat
+  districtList?: District[]
+}
 export type MapSDK = typeof AMap & {
   Scale: new () => AMap.Control
   ToolBar: new () => AMap.Control
-  PlaceSearch: new (options: { pageSize: number; type?: string; extensions?: string }) => PlaceSearch
+  PlaceSearch: new (options: { pageSize: number; type?: string; extensions?: string; city?: string; citylimit?: boolean }) => PlaceSearch
+  DistrictSearch: new (options: { subdistrict: number; extensions: 'base' }) => {
+    search: (keyword: string, callback: (status: string, result?: { districtList?: District[] }) => void) => void
+  }
 }
 
 declare global {
@@ -40,7 +54,7 @@ async function loadSDK(key: string, timeoutMs: number): Promise<MapSDK> {
   let timer: number | undefined
   try {
     return await Promise.race([
-      loader.load({ key, version: '2.0', plugins: ['AMap.Scale', 'AMap.ToolBar', 'AMap.PlaceSearch'] }),
+      loader.load({ key, version: '2.0', plugins: ['AMap.Scale', 'AMap.ToolBar', 'AMap.PlaceSearch', 'AMap.DistrictSearch'] }),
       new Promise<never>((_, reject) => {
         timer = window.setTimeout(() => reject(new MapLoadTimeout()), timeoutMs)
       }),
