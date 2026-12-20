@@ -12,7 +12,7 @@ function valid(lng: number, lat: number) {
 
 // Map clicks need no conversion and have no device accuracy estimate.
 export function manualPreview(point: [number, number]): Center | null {
-  return valid(...point) ? { name: '手动选点', point } : null
+  return valid(...point) ? { name: '手动选点', point, manual: true } : null
 }
 
 export class LocationError extends Error {

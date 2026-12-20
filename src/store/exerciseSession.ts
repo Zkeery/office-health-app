@@ -21,3 +21,28 @@ export function tick(session: Session, now: number): Session {
   if (remaining === session.remaining) return session
   return { ...session, remaining, deadline: remaining ? session.deadline : null }
 }
+
+type Step = { seconds: number; instruction: string }
+
+export function timerStage(steps: Step[], remaining: number) {
+  if (remaining <= 0) return null
+  let after = 0
+  for (let index = steps.length - 1; index >= 0; index--) {
+    const step = steps[index]
+    if (remaining <= after + step.seconds) return { index, instruction: step.instruction, left: remaining - after }
+    after += step.seconds
+  }
+  return null
+}
+
+export function timerCue(previous: Session, current: Session, steps: Step[]) {
+  if (previous?.mode !== 'timer' || !previous.deadline || current?.mode !== 'timer' ||
+    previous.id !== current.id || previous.date !== current.date || current.remaining >= previous.remaining) return null
+  if (!current.remaining) return 'finish'
+  if (current.deadline !== previous.deadline) return null
+  const stage = timerStage(steps, current.remaining)
+  if (!stage) return null
+  // A delayed browser tick should emit only the currently relevant cue.
+  if (stage.left <= 3) return 'count'
+  return stage.index !== timerStage(steps, previous.remaining)?.index ? 'change' : null
+}

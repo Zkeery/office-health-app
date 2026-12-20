@@ -1,4 +1,7 @@
 import { deviceLocation, LocationError, manualPreview, type LocationPreview } from '../services/deviceLocation'
+import { CenterPin } from './CenterPin'
+import { MapSheet } from './MapSheet'
+import type { PanelMode } from '../services/panelGesture'
 import type { Restaurant } from '../data/dining'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
@@ -6,11 +9,13 @@ import { useApp } from '../store/AppContext'
 import { mealProfile, parseDiet, planIssues, todayISO } from '../data/meals'
 import { mealLimit, resolveMealSearch } from '../data/mealSearch'
 import { recommend } from '../services/recommend'
-import { districtPlaces, lookupDistricts, queryIntent, requestPlaces, searchScope } from '../services/mapQuery'
-import { CATEGORIES, nearbyPlaces, pointOf, type Center } from '../services/nearby'
+import { lookupDistricts, nearbyScope, placeResults, queryIntent, requestPlaces } from '../services/mapQuery'
+import { CATEGORIES, pointOf, RADIUS, type Center } from '../services/nearby'
 import { loadMap, MAP_TIMEOUT_MS, MapLoadTimeout, MapSetupRequired, normalizePlaces, type MapSDK, type Place, type District } from '../services/amap'
 
 type SearchKind = 'address' | 'dish' | 'category' | 'keyword'
+type NearbyTask = { kind: Exclude<SearchKind, 'address'>; category: number; term: string }
+const range = RADIUS / 1000 + ' 公里'
 type MealSearch = ReturnType<typeof resolveMealSearch>
 
 function MapIcon({ name }: { name: string }) {
@@ -41,17 +46,18 @@ export function NearbyMap() {
 function MapView({ meal, expired, limit }: { limit: number; meal: MealSearch; expired: boolean }) {
   const { todayMeals, profile: saved, chooseRestaurant } = useApp()
   const profile = mealProfile(saved, todayMeals)
-  const dining = !!meal
   const pinned = useRef<Center | null>(null)
   const moving = useRef(false)
   const dragged = useRef(false)
   const [region, setRegion] = useState<District | null>(null)
   const [districts, setDistricts] = useState<District[]>([])
-  const pin = useRef<AMap.Marker | null>(null)
   const input = useRef<HTMLInputElement>(null)
   const [preview, setPreview] = useState<LocationPreview | Center | null>(null)
+  const [committed, setCommitted] = useState<Center | LocationPreview | null>(null)
+  const centerName = committed?.name ?? ''
+  const accuracy = committed && 'accuracy' in committed ? committed.accuracy : null
+  const resumeTask = useRef<NearbyTask | null>(null)
   const reviewing = useRef(false)
-  const [centerName, setCenterName] = useState('')
   const [kind, setKind] = useState<SearchKind>('address')
   const results = useRef<HTMLElement>(null)
   const [restaurant, setRestaurant] = useState<Restaurant | null>(null)
@@ -65,15 +71,14 @@ function MapView({ meal, expired, limit }: { limit: number; meal: MealSearch; ex
   const [selected, setSelected] = useState('')
   const [attempt, setAttempt] = useState(0)
   const [state, setState] = useState<'loading' | 'ready' | 'setup' | 'error'>('loading')
-  const [message, setMessage] = useState('正在连接高德地图…')
+  const [message, setMessage] = useState('')
   const [keyword, setKeyword] = useState('')
   const [locationAction, setLocationAction] = useState<'cancel' | 'retry' | 'manual' | null>(null)
   const locating = locationAction === 'cancel'
-  const [collapsed, setCollapsed] = useState(false)
+  const [panelMode, setPanelMode] = useState<PanelMode>('auto')
+  const collapsed = panelMode === 'closed'
   const [busy, setBusy] = useState(false)
   const [places, setPlaces] = useState<Place[]>([])
-  const [updated, setUpdated] = useState('')
-  const [area, setArea] = useState('初始视野为全国地图，可搜索城市、地址或点击定位。')
 
   useEffect(() => {
     let cancelled = false
@@ -101,28 +106,17 @@ function MapView({ meal, expired, limit }: { limit: number; meal: MealSearch; ex
         const point = manualPreview(pointOf(event.lnglat))
         if (!point) return
         setPreview(point)
-        drawPin(point)
-        setArea('手动选点尚未确认。')
-        setMessage('已调整蓝点，可继续点地图修改。确认后才查附近。')
       })
       instance.on('dragstart', () => {
         if (reviewing.current) return
-        pinned.current = null
         dragged.current = true
-        setRegion(null)
-        removePin()
-        setPreview(null)
-        requests.id++
-        requests.controller?.abort()
-        window.clearTimeout(requests.timer)
-        setBusy(false)
-        setCenterName((instance?.getZoom() ?? 0) >= 12 ? '地图中心' : '')
-        setArea('已移动地图，请重新搜索此区域。')
-        clearResults()
-        setMessage('已切换到地图中心，请重新搜索此区域。')
       })
       instance.on('complete', () => {
-        if (!cancelled) { window.clearTimeout(timeout); setState('ready'); setMessage(dining ? '先搜索地址并选择地点，或使用定位。' : '先选地点，再看附近。') }
+        if (!cancelled) {
+          window.clearTimeout(timeout)
+          setState('ready')
+          setMessage('')
+        }
       })
     }).catch(error => {
       if (cancelled) return
@@ -138,13 +132,12 @@ function MapView({ meal, expired, limit }: { limit: number; meal: MealSearch; ex
       window.clearTimeout(timeout)
       requests.controller?.abort()
       window.clearTimeout(requests.timer)
-      pin.current = null
       instance?.destroy()
       map.current = null
       sdk.current = null
       markers.current = []
     }
-  }, [attempt, dining])
+  }, [attempt])
 
   function clearResults() {
     setLocationAction(null)
@@ -152,53 +145,32 @@ function MapView({ meal, expired, limit }: { limit: number; meal: MealSearch; ex
     setPlaces([])
     setDistricts([])
     setSelected('')
-    setUpdated('')
     setResultLabel('等待搜索')
     setRestaurant(null)
     if (markers.current.length) map.current?.remove(markers.current)
     markers.current = []
   }
 
-  function removePin() {
-    if (pin.current) map.current?.remove(pin.current)
-    pin.current = null
-  }
-
-  function drawPin(center: Center) {
-    removePin()
-    if (!map.current || !sdk.current) return
-    pin.current = new sdk.current.Marker({
-      position: center.point,
-      title: '搜索中心',
-      content: '<span class="search-center-dot" aria-label="搜索中心"></span>',
-      offset: new sdk.current.Pixel(-10, -10),
-      zIndex: 120,
-    })
-    map.current.add(pin.current)
-  }
-
-  function focus(center: Center) {
+  function focus(center: Center | LocationPreview) {
     pinned.current = center
+    setCommitted(center)
     dragged.current = false
     setRegion(null)
-    setCenterName(center.name)
-    drawPin(center)
     map.current?.setZoomAndCenter(16, center.point, true)
   }
 
   function changeLocation() {
     reviewing.current = false
+    resumeTask.current = null
+    setCommitted(null)
     setKind('address')
     pinned.current = null
     dragged.current = false
     setRegion(null)
-    removePin()
     clearResults()
     setPreview(null)
-    setCenterName('')
     setKeyword('')
-    setArea('等待选择新地点。')
-    setMessage('请输入城市和地标，选中地点后再搜索附近。')
+    setMessage('')
     map.current?.setZoomAndCenter(4, [104.1, 35.8], true)
     input.current?.focus()
   }
@@ -206,31 +178,51 @@ function MapView({ meal, expired, limit }: { limit: number; meal: MealSearch; ex
   function searchLandmark() {
     if (centerName || dragged.current) { changeLocation(); return }
     setLocationAction(null)
-    setMessage(region ? '请输入所选区域内的地标。' : '请输入省市、区县或地标，再选择候选。')
+    setMessage('')
     input.current?.focus()
     input.current?.select()
   }
 
-  function confirmPosition() {
-    if (!preview || busy) return
-    reviewing.current = false
-    focus(preview)
-    setPreview(null)
-    setArea('accuracy' in preview ? `浏览器报告精度约 ${preview.accuracy} 米，蓝点为已确认的搜索中心。` : '已使用手动选点作为搜索中心。')
-    if (meal) search('dish')
-    else setMessage('已确认蓝点位置，可输入关键词或选择分类查附近。')
+  function adjustPosition(point?: Center) {
+    if (!committed || busy) return
+    if (!reviewing.current && markers.current.length) map.current?.remove(markers.current)
+    reviewing.current = true
+    setPanelMode('auto')
+    results.current?.scrollTo(0, 0)
+    setPreview(point ?? committed)
+    if (!point) map.current?.setZoomAndCenter(16, committed.point, true)
   }
 
-  async function locate(highAccuracy = true) {
+  function cancelAdjustment() {
+    if (!committed || !reviewing.current) return
+    reviewing.current = false
+    setPreview(null)
+    if (markers.current.length) map.current?.add(markers.current)
+    map.current?.setZoomAndCenter(places.length ? 14 : 16, committed.point, true)
+  }
+
+  function applyPosition(center: Center | LocationPreview, task: NearbyTask | null) {
+    reviewing.current = false
+    focus(center)
+    setPreview(null)
+    clearResults()
+    if (task) search(task.kind, task.category, task.term)
+    else setMessage('')
+  }
+
+  async function locate(highAccuracy = true, task: NearbyTask | null = meal
+    ? { kind: 'dish', category: 0, term: meal.term }
+    : kind === 'category' ? { kind, category, term: '' } : null) {
     const instance = map.current
     const api = sdk.current
     if (!api || !instance || busy || preview) return
+    resumeTask.current = task
     const id = ++pending.current.id
     const controller = new AbortController()
     pending.current.controller?.abort()
     pending.current.controller = controller
     setBusy(true)
-    setCollapsed(false)
+    setPanelMode('auto')
     setLocationAction('cancel')
     try {
       type Policy = { allowsFeature(name: string): boolean }
@@ -245,33 +237,21 @@ function MapView({ meal, expired, limit }: { limit: number; meal: MealSearch; ex
         onProgress: setMessage,
       })
       if (pending.current.id !== id || map.current !== instance) return
-      clearResults()
-      setKeyword('')
-      pinned.current = null
-      dragged.current = false
-      setRegion(null)
-      setCenterName('')
-      reviewing.current = true
-      setPreview(fix)
-      setKind('address')
-      drawPin(fix)
-      instance.setZoomAndCenter(16, fix.point, true)
-      setArea('蓝点为设备估算位置，尚未用于周边查询。')
-      setMessage(`设备估算精度约 ${fix.accuracy} 米，实际可能有偏差。点地图可调整蓝点，确认后才查附近。`)
+      setKeyword(task?.kind === 'keyword' ? task.term : '')
+      if (!task) setKind('address')
+      applyPosition(fix, task)
     } catch (error) {
       if (pending.current.id !== id || map.current !== instance) return
       if (controller.signal.aborted) {
         setLocationAction(null)
-        setMessage('已取消定位，可手动搜索地标。')
+        setMessage('')
         return
       }
       const reason = error instanceof LocationError ? error.message : '无法定位，请搜索地标。'
       if (pinned.current && 'accuracy' in pinned.current) {
         pinned.current = null
-        removePin()
+        setCommitted(null)
         clearResults()
-        setCenterName('')
-        setArea('本次定位不可用，请重新选择地点。')
       }
       setLocationAction(error instanceof LocationError && error.canRetryStandard ? 'retry' : 'manual')
       setMessage(reason + (pinned.current || region ? ' 仍使用已选范围。' : ''))
@@ -281,15 +261,15 @@ function MapView({ meal, expired, limit }: { limit: number; meal: MealSearch; ex
   }
 
   function selectPlace(place: Place, kind: SearchKind) {
-    if (!map.current || !sdk.current || busy) return
+    if (!map.current || !sdk.current || busy || reviewing.current) return
     const point = pointOf(place.location)
-    setCollapsed(false)
+    setPanelMode('auto')
     setSelected(place.id)
     if (kind === 'address' || (region && !pinned.current)) {
       focus({ name: place.name, point })
       setKeyword('')
       if (meal) search('dish')
-      else setMessage('已选中地点，可搜附近或点“换地点”重新选址。')
+      else setMessage('')
     } else {
       // Previewing a result must not silently change the next query's origin.
       map.current.setZoomAndCenter(16, point, true)
@@ -300,15 +280,14 @@ function MapView({ meal, expired, limit }: { limit: number; meal: MealSearch; ex
   function chooseDistrict(item: District) {
     if (busy) return
     pinned.current = null
+    setCommitted(null)
+    resumeTask.current = null
     dragged.current = false
-    removePin()
     clearResults()
-    setCenterName('')
     setRegion(item)
     setKeyword('')
     setKind('address')
-    setArea('已限定检索区域 · ' + item.name)
-    setMessage(meal ? '已选区域，请再搜索并选择附近地标，才能推荐餐厅。' : '已选区域，可搜索公园等类别，或选择具体地标。')
+    setMessage(meal ? '已选区域，请再搜索并选择附近地标，才能推荐餐厅。' : '')
     const center = item.center
     if (center && typeof center.getLng === 'function' && typeof center.getLat === 'function') {
       map.current?.setZoomAndCenter({ province: 7, city: 10, district: 12 }[item.level], center, true)
@@ -319,7 +298,7 @@ function MapView({ meal, expired, limit }: { limit: number; meal: MealSearch; ex
   async function submitSearch() {
     const api = sdk.current
     if (!api || busy || preview) return
-    setCollapsed(false)
+    setPanelMode('auto')
     const query = queryIntent(keyword)
     if (query.kind === 'category') return search('category', query.index)
     if (query.kind === 'local') return search('keyword', 0, query.term)
@@ -352,28 +331,39 @@ function MapView({ meal, expired, limit }: { limit: number; meal: MealSearch; ex
     search(centerName ? 'keyword' : 'address')
   }
 
-  function search(kind: SearchKind, nextCategory = category, inputTerm = keyword.trim()) {
+  function search(kind: SearchKind, nextCategory = category, inputTerm = keyword.trim(), useViewport = false) {
     const instance = map.current
     const api = sdk.current
-    // Confirmation pins synchronously, before React commits the new preview state.
-    if (!api || !instance || busy || (preview && !pinned.current)) return
-    setCollapsed(false)
+    if (!api || !instance || busy || reviewing.current) return
+    setPanelMode('auto')
     const nearby = kind !== 'address'
     const term = kind === 'dish' ? meal?.term : kind === 'category' ? '' : inputTerm
     if (kind === 'dish' && !term) return
     if ((!nearby || kind === 'keyword') && !term) { setMessage('请输入城市、地址或地点名称。'); return }
-    const scope = searchScope(pinned.current, region, dragged.current, instance, moving.current)
-    const center = nearby ? scope.center : null
-    const district = scope.region
-    if (nearby && !center && (!district || kind === 'dish')) {
-      if (!district && !districts.length) clearResults()
-      setMessage(moving.current ? '地图移动中，请停稳后再搜索。' : district
-        ? '请在所选区域内搜索并选择具体地标，再查附近餐厅。'
-        : districts.length ? '请先从下方选择区域，再搜索类别。' : '请先定位并确认蓝点，或输入省市、区县或地标并选择。')
-      input.current?.select()
-      return
-    }
     const index = kind === 'category' ? nextCategory : 0
+    let center: Center | null = null
+    let district = region
+    if (kind !== 'address') {
+      const task = { kind, category: index, term: term ?? '' }
+      const scope = nearbyScope(pinned.current, region, !!districts.length, useViewport, instance, moving.current)
+      if (scope.kind === 'locate') { void locate(true, task); return }
+      if (scope.kind === 'choose') { setMessage('请先从下方选择区域，再搜索类别。'); return }
+      if (scope.kind === 'zoom') {
+        setMessage(moving.current ? '地图移动中，请停稳后再搜索。' : '请放大到街区后再搜索此区域。')
+        return
+      }
+      if (scope.kind === 'region' && kind === 'dish') {
+        setMessage('请先在所选区域内选择地标，再查附近餐厅。')
+        return
+      }
+      if (scope.kind === 'center') {
+        center = scope.center
+        district = null
+        if (useViewport) focus(center)
+      }
+      resumeTask.current = task
+    } else resumeTask.current = null
+    dragged.current = false
     const categoryInfo = CATEGORIES[index]
     const label = kind === 'keyword' ? (district ? '区域匹配地点' : '附近匹配地点') : kind === 'dish' ? term + '相关餐厅' : nearby ? categoryInfo.label : '地点搜索'
     const id = ++pending.current.id
@@ -389,11 +379,10 @@ function MapView({ meal, expired, limit }: { limit: number; meal: MealSearch; ex
       setBusy(false)
       setPlaces(found)
       setResultLabel(label)
-      setUpdated(new Date().toLocaleTimeString())
       setMessage(summary || (!found.length
         ? '未找到匹配地点，请更换关键词或区域。'
         : district ? `选定区域内找到 ${found.length} 个地点，点击可设为搜索中心。`
-        : center ? `找到 ${found.length} 个${label}，按直线距离排序。`
+        : center ? '按直线距离由近到远排列。'
           : meal ? `选一个地点，在附近找“${meal.term}”。` : '全国地标候选，请核对所在城市后选择。'))
       markers.current = found.map((place, i) => {
         const marker = new api.Marker({ position: place.location, title: place.name, content: `<span class="explore-marker">${i + 1}</span>`, offset: new api.Pixel(-18, -18) })
@@ -407,12 +396,10 @@ function MapView({ meal, expired, limit }: { limit: number; meal: MealSearch; ex
       }
       if (center) {
         pinned.current = center
-        drawPin(center)
-        setCenterName(center.name)
+        setCommitted(center)
         // Keep the chosen center fixed across category changes and result previews.
-        instance.setZoomAndCenter(15, center.point, true)
-        setArea(`本次查询以${center.name}为中心，半径 1.5 公里。`)
-      } else setArea(district ? '限定区域 · ' + district.name : '全国候选，选择地标后再查附近。')
+        instance.setZoomAndCenter(14, center.point, true)
+      }
     }
     if (kind === 'dish') {
       if (!center || !term) { setBusy(false); return }
@@ -435,17 +422,22 @@ function MapView({ meal, expired, limit }: { limit: number; meal: MealSearch; ex
       if (current()) { pending.current.id++; setBusy(false); setMessage('地点查询超时，请重试。') }
     }, 15000)
     pending.current.timer = timeout
+    const request = { kind, term: term ?? '', category: index, center, district }
     const callback = (status: string, result: Parameters<typeof normalizePlaces>[0]) => {
       window.clearTimeout(timeout)
       if (!current()) return
       setBusy(false)
       if (status !== 'complete' && status !== 'no_data') { setMessage('高德地点查询失败，请检查权限、额度与网络。'); return }
       const raw = status === 'complete' ? normalizePlaces(result) : []
-      show(center ? nearbyPlaces(raw, center, categoryInfo.type).slice(0, 10)
-        : district ? districtPlaces(raw, district, kind === 'category' ? categoryInfo.type : undefined).slice(0, 10) : raw)
+      const { places, byName } = placeResults(raw, request)
+      if (byName && !places.length) {
+        show([], center || district ? '当前范围未找到匹配地点，可点“换地点”重新搜索。' : '未找到匹配地点，请补充城市或核对地点全名。')
+      } else {
+        show(places, byName && center ? '已优先显示名称匹配的地点，同等匹配按距离排序。' : undefined)
+      }
     }
     try {
-      const started = requestPlaces(api, { kind, term: term ?? '', category: index, center, district }, callback)
+      const started = requestPlaces(api, request, callback)
       if (!started) {
         window.clearTimeout(timeout)
         setBusy(false)
@@ -454,26 +446,34 @@ function MapView({ meal, expired, limit }: { limit: number; meal: MealSearch; ex
     } catch { callback('error', {}) }
   }
 
-  const compact = !collapsed && !meal && !expired && !places.length && !districts.length && !preview && !centerName && !region
-  return <div className={`explore-page${meal || expired ? ' dining-map' : ''}`}>
-    <div className={`explore-canvas${compact ? ' awaiting-place' : ''}${collapsed ? ' panel-closed' : ''}${preview ? ' position-preview' : ''}${region || !centerName ? ' unpinned' : ''}`}>
+  const displayPoint = preview ?? committed
+  const adjusted = !!preview && preview !== committed
+  const hasPanel = !!(preview || places.length || districts.length || meal || expired || message || locating)
+  const panelClass = !hasPanel ? ' map-only' : collapsed ? ' panel-closed' : panelMode === 'expanded' ? ' panel-expanded' : ''
+  return <div className={`explore-page${meal || expired ? ' dining-map' : ''}`}
+    onKeyDown={event => { if (event.key === 'Escape' && preview) cancelAdjustment() }}>
+    <div className={`explore-canvas${panelClass}${preview ? ' position-preview' : ''}${region || !centerName ? ' unpinned' : ''}`}>
 
       <div className="explore-search-stack">
         <form className="explore-search" onSubmit={event => { event.preventDefault(); void submitSearch() }}>
-          {centerName || region || preview ? <button type="button" className="explore-search-label" disabled={busy} onClick={changeLocation}>换地点</button> :
-            <span className="explore-search-label"><MapIcon name="pin" />探索</span>}
-          <MapIcon name="search" /><input ref={input} aria-label="搜索地点" disabled={!!preview} value={keyword} onChange={event => setKeyword(event.target.value)} placeholder={preview ? '请先核对蓝点' : centerName ? '在附近搜索，例如咖啡' : region ? '在所选区域搜类别或地标' : '输入省市、区县或地标'} />
+          {centerName || region || preview
+            ? <button type="button" className="explore-search-label" disabled={busy} onClick={preview ? cancelAdjustment : changeLocation}>{preview ? '返回' : '换地点'}</button>
+            : <MapIcon name="search" />}
+          <input ref={input} aria-label="搜索地点" disabled={!!preview} value={preview ? '' : keyword} onChange={event => setKeyword(event.target.value)} placeholder={preview ? '拖动圆点或点地图选位置' : centerName ? '在' + centerName + '附近搜索' : region ? '在' + region.name + '搜索' : '输入省市、区县或地标'} />
           <button disabled={state !== 'ready' || busy || !!preview} aria-label="搜索地点">{centerName ? '搜附近' : region ? '区域搜' : '搜索'}</button>
         </form>
         <div className="explore-filters" aria-label="地点分类">{CATEGORIES.map((item, index) => <button key={item.label} className={kind === 'category' && category === index ? 'active' : ''} aria-pressed={kind === 'category' && category === index} disabled={state !== 'ready' || busy || !!preview} onClick={() => search('category', index)}><MapIcon name={item.icon} />{item.label}</button>)}</div>
       </div>
       <div className="map-stage">
         <div ref={container} className="explore-map" aria-label="高德地图" />
-        <button className="panel-toggle" type="button" aria-expanded={!collapsed} aria-controls="location-panel" onClick={() => setCollapsed(!collapsed)}>
-          {collapsed ? preview ? '展开位置确认' : '展开搜索面板' + (places.length || districts.length ? ' · ' + (places.length || districts.length) : '') : '收起面板'}
-        </button>
-        <button className="explore-search-area" disabled={state !== 'ready' || busy || !!preview} onClick={() => search(meal ? 'dish' : 'category')}><MapIcon name="search" />{locating ? '正在定位…' : busy ? '正在搜索…' : meal ? '附近找' + meal.term : '搜索此区域'}</button>
-        {selected && centerName && kind !== 'address' && <button className="return-center" type="button" onClick={() => {
+        {displayPoint && <CenterPin mapRef={map} center={displayPoint} disabled={busy}
+          manual={!!displayPoint.manual} editing={!!preview} onEdit={adjustPosition} />}
+        {hasPanel && <button className="panel-toggle" type="button" aria-expanded={!collapsed} aria-controls="location-panel"
+          aria-label={collapsed ? '展开侧栏' : '收起侧栏'} onClick={() => setPanelMode(collapsed ? 'auto' : 'closed')}>
+          <span aria-hidden="true">{collapsed ? '›' : '‹'}</span>
+        </button>}
+        <button className="explore-search-area" disabled={state !== 'ready' || busy || !!preview} onClick={() => search(meal ? 'dish' : 'category', category, '', dragged.current)}><MapIcon name="search" />{locating ? '正在定位…' : busy ? '正在搜索…' : meal ? '附近找' + meal.term : '搜索此区域'}</button>
+        {!preview && selected && centerName && kind !== 'address' && <button className="return-center" type="button" onClick={() => {
           if (pinned.current) map.current?.setZoomAndCenter(15, pinned.current.point, true)
           setSelected('')
           setRestaurant(null)
@@ -481,59 +481,63 @@ function MapView({ meal, expired, limit }: { limit: number; meal: MealSearch; ex
         <div className="explore-map-actions">
           <button aria-label="放大地图" disabled={state !== 'ready'} onClick={() => map.current?.zoomIn()}>+</button>
           <button aria-label="缩小地图" disabled={state !== 'ready'} onClick={() => map.current?.zoomOut()}>−</button>
-          {preview ? <button aria-label="蓝点居中" onClick={() => map.current?.setZoomAndCenter(16, preview.point, true)}><MapIcon name="locate" /></button>
+          {preview ? <button aria-label="选点居中" onClick={() => map.current?.setZoomAndCenter(16, preview.point, true)}><MapIcon name="locate" /></button>
             : <button aria-label="定位我的位置" disabled={state !== 'ready' || busy} onClick={() => locate()}><MapIcon name="locate" /></button>}
         </div>
       </div>
-      <aside ref={results} hidden={collapsed} id="location-panel" className="explore-results" aria-label="附近地点列表">
-        <div className="explore-panel-head">
-          <div className="explore-title"><h1>{meal ? '附近餐厅' : districts.length ? '选择区域' : places.length ? '搜索结果' : '工位地图'}</h1><span>{state === 'ready' ? '地图已连接' : state === 'loading' ? '连接中' : '未连接'}</span></div>
-          {meal && <div className="dish-context">
-            <div><strong>{meal.label} · {meal.meal.name}</strong><Link to={`/meals#meal-${meal.slot}`}>返回餐单 ↗</Link></div>
-            <p title={profile?.dietaryNotes}>本餐 ¥{limit} 内 · 日预算 ¥{profile?.dailyBudget} · {profile?.dietaryNotes || '无特殊忌口'}</p>
-            <p>高德 MCP 搜“{meal.term}” · 菜品、价格和忌口请核实</p>
-          </div>}
-          {expired && <Link className="dish-context" to="/meals">餐单已变化，请返回重新选择 ↗</Link>}
-          <div className="explore-position"><span><i />{preview ? ('accuracy' in preview ? '待确认 · 设备定位' : '待确认 · 手动选点') : centerName ? '1.5 公里内 · ' + centerName : region ? '区域 · ' + region.name : '尚未选择地点'}</span>{locating
-            ? <button onClick={() => pending.current.controller?.abort()}>取消定位</button>
-            : <button onClick={() => locate()} disabled={state !== 'ready' || busy || !!preview}>定位我的位置</button>}</div>
-          <p className="explore-message" role="status">{message}</p>
-          {(locationAction === 'retry' || locationAction === 'manual') && !busy && <div className="position-confirm">
-            {locationAction === 'retry' && <button type="button" className="btn ghost sm" onClick={() => locate(false)}>用普通模式重试定位</button>}
-            <button type="button" className="btn ghost sm" onClick={searchLandmark}>改用地标</button>
-          </div>}
-          {preview && <div className="position-confirm">
-            <button type="button" className="btn primary sm" disabled={busy} onClick={confirmPosition}>确认使用此位置</button>
-            <button type="button" className="btn ghost sm" disabled={busy} onClick={() => map.current?.setZoomAndCenter(16, preview.point, true)}>蓝点居中</button>
-            <button type="button" className="btn ghost sm" disabled={busy} onClick={changeLocation}>改用地标</button>
-          </div>}
-          {(state === 'setup' || state === 'error') && <button className="btn ghost sm" onClick={() => { setState('loading'); setMessage('正在重新连接…'); setAttempt(a => a + 1) }}>重新连接地图</button>}
-        </div>
-        {meal && restaurant && <Link className="return-restaurant" to={`/meals#meal-${meal.slot}`}
-          onClick={() => chooseRestaurant(meal.slot, restaurant)}>
-          选「{restaurant.name}」返回餐单 ↗
-        </Link>}
-        {(places.length > 0 || districts.length > 0) && <div className="explore-result-count"><span>{districts.length ? districts.length + ' 个区域' : places.length + ' 处发现'}</span><span>{resultLabel}</span></div>}
-        <div className="explore-result-list">
-          {districts.map(item => <button type="button" className="explore-place district-choice" key={item.adcode} onClick={() => chooseDistrict(item)}>
-            <div className="explore-place-meta"><span>{{ province: '省级区域', city: '城市 / 地区', district: '区县' }[item.level]}</span><span>选择区域 ↗</span></div>
-            <h2>{item.name}</h2>
-          </button>)}
-          {places.map((place, index) => <button className={`explore-place ${selected === place.id ? 'selected' : ''}`} key={place.id} onClick={() => selectPlace(place, kind)}>
-            <div className="explore-place-meta"><span>地点 {String(index + 1).padStart(2, '0')}{place.distanceMeters != null && ` · ${place.distanceMeters} 米`}</span><span>{place.restaurant ? '高德 MCP' : '高德地图'}</span></div>
-            <h2>{place.name}</h2>
-            {place.restaurant && <div className="dining-price">
-              <strong>{place.restaurant.cost === null ? '人均未知 · 先核价' : '人均约 ¥' + place.restaurant.cost}</strong>
-              {place.restaurant.rating && <span>★ {place.restaurant.rating}</span>}
-              <span>{meal?.term}相关</span>
+      {hasPanel && <MapSheet mode={panelMode} onChange={setPanelMode} results={results}>
+        <aside ref={results} hidden={collapsed} id="location-panel" className="explore-results" aria-label="附近地点列表">
+          <div className="explore-panel-head">
+            {!preview && (meal || districts.length > 0 || places.length > 0) &&
+              <h1 className="explore-title">{meal ? '附近餐厅' : districts.length ? '选择区域' : '搜索结果'}</h1>}
+            {meal && <div className="dish-context">
+              <div><strong>{meal.label} · {meal.meal.name}</strong><Link to={`/meals#meal-${meal.slot}`}>返回餐单 ↗</Link></div>
+              <p title={profile?.dietaryNotes}>本餐 ¥{limit} 内 · 日预算 ¥{profile?.dailyBudget} · {profile?.dietaryNotes || '无特殊忌口'}</p>
+              <p>高德 MCP 搜“{meal.term}” · 菜品、价格和忌口请核实</p>
             </div>}
-            <p><MapIcon name="pin" />{[...new Set([place.pname, place.cityname, place.adname, place.address].filter(Boolean))].join(' · ') || '暂无详细地址'}</p>
-            <div className="explore-place-bottom"><span>{selected === place.id ? '正在地图中查看' : place.restaurant ? '查看并选择这家店' : (kind === 'address' || region) ? (meal ? '选这里，查附近餐厅' : '设为搜索中心') : '在地图中查看'}</span><span>↗</span></div>
-          </button>)}
-        </div>
-        {updated && <p className="explore-panel-footer">高德地点数据 · {updated} 更新</p>}
-        <details className="explore-data-note"><summary>定位与数据说明</summary><p>{area}</p><p>点击定位会请求设备位置并由高德转换坐标，确认后才以蓝点查附近。可通过换地点改用地标。MCP 优先核对最多 6 家相关餐饮候选，按店名与类型筛选，价格未知的排后。选店仅保存商家信息。地点资料以高德更新为准，不代表实时营业或价格，也未验证饮食忌口。</p></details>
-      </aside>
+            {expired && <Link className="dish-context" to="/meals">餐单已变化，请返回重新选择 ↗</Link>}
+            {preview && <div className="explore-position">{adjusted ? '手动选点 · 待确认' : '校正搜索中心'}</div>}
+            {locating && <button className="btn ghost sm" onClick={() => pending.current.controller?.abort()}>取消定位</button>}
+            {committed && !preview && !locating && <div className="explore-position">
+              <span>{centerName} · {range}内{accuracy !== null && ` · 估算精度约 ${accuracy} 米`}</span>
+              <button type="button" disabled={busy} onClick={() => adjustPosition()}>校正位置</button>
+            </div>}
+            {(preview || message) && <p className="explore-message" role="status">{preview
+              ? adjusted ? '确认后使用新位置。' : '拖动圆点或轻点地图选位置。'
+              : <>{message}{places.length > 0 && (kind === 'dish' || (kind === 'category' && category < 2)) && '配送以平台为准。'}</>}</p>}
+            {!preview && (locationAction === 'retry' || locationAction === 'manual') && !busy && <div className="position-confirm">
+              {locationAction === 'retry' && <button type="button" className="btn ghost sm" onClick={() => locate(false, resumeTask.current)}>用普通模式重试定位</button>}
+              <button type="button" className="btn ghost sm" onClick={searchLandmark}>改用地标</button>
+            </div>}
+            {preview && <div className="position-confirm">
+              <button type="button" className="btn primary sm" disabled={busy || !adjusted} onClick={() => applyPosition(preview, resumeTask.current)}>确认使用此位置</button>
+            </div>}
+            {(state === 'setup' || state === 'error') && <button className="btn ghost sm" onClick={() => { setState('loading'); setMessage('正在重新连接…'); setAttempt(a => a + 1) }}>重新连接地图</button>}
+          </div>
+          {meal && restaurant && <Link className="return-restaurant" to={`/meals#meal-${meal.slot}`}
+            onClick={() => chooseRestaurant(meal.slot, restaurant)}>
+            选「{restaurant.name}」返回餐单 ↗
+          </Link>}
+          {(places.length > 0 || districts.length > 0) && <div className="explore-result-count"><span>{districts.length ? districts.length + ' 个区域' : places.length + ' 处发现'}</span><span>{resultLabel}</span></div>}
+          <div className="explore-result-list">
+            {districts.map(item => <button type="button" className="explore-place district-choice" key={item.adcode} onClick={() => chooseDistrict(item)}>
+              <div className="explore-place-meta"><span>{{ province: '省级区域', city: '城市 / 地区', district: '区县' }[item.level]}</span><span>选择区域 ↗</span></div>
+              <h2>{item.name}</h2>
+            </button>)}
+            {places.map((place, index) => <button className={`explore-place ${selected === place.id ? 'selected' : ''}`} key={place.id} onClick={() => selectPlace(place, kind)}>
+              <div className="explore-place-meta"><span>地点 {String(index + 1).padStart(2, '0')}{place.distanceMeters != null && ` · ${place.distanceMeters} 米`}</span><span>{place.restaurant ? '高德 MCP' : '高德地图'}</span></div>
+              <h2>{place.name}</h2>
+              {place.restaurant && <div className="dining-price">
+                <strong>{place.restaurant.cost === null ? '人均未知 · 先核价' : '人均约 ¥' + place.restaurant.cost}</strong>
+                {place.restaurant.rating && <span>★ {place.restaurant.rating}</span>}
+                <span>{meal?.term}相关</span>
+              </div>}
+              <p><MapIcon name="pin" />{[...new Set([place.pname, place.cityname, place.adname, place.address].filter(Boolean))].join(' · ') || '暂无详细地址'}</p>
+              <div className="explore-place-bottom"><span>{selected === place.id ? '正在地图中查看' : place.restaurant ? '查看并选择这家店' : (kind === 'address' || region) ? (meal ? '选这里，查附近餐厅' : '设为搜索中心') : '在地图中查看'}</span><span>↗</span></div>
+            </button>)}
+          </div>
+        </aside>
+      </MapSheet>}
     </div>
   </div>
 }

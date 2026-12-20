@@ -10,7 +10,7 @@ export const CATEGORIES = [
   { label: '运动场馆', type: '080100', icon: 'sport' },
 ] as const
 
-export type Center = { name: string; point: [number, number] }
+export type Center = { name: string; point: [number, number]; manual?: true }
 
 export function pointOf(location: AMap.LngLat): [number, number] {
   return [location.getLng(), location.getLat()]

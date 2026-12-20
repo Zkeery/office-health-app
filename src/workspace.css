@@ -69,7 +69,31 @@
 .exercise-page .ex-card details { padding:0; background:none; font-size:13px; line-height:1.65; color:#625975; align-self:center }
 .exercise-page .ex-card:has(details[open]) details, .ex-card :is(.timer-bar,.summary-box) { grid-column:1/-1 }
 .exercise-page .ex-card .row.gap { grid-column:2; justify-content:flex-end }
-.exercise-page .ex-card .timer-bar { font-size:15px; color:#392e50 }
+.exercise-heading { position:relative }
+.exercise-heading h1 { padding-right:180px }
+.exercise-sound-controls { position:absolute; right:0; top:46px; display:flex; align-items:center; gap:4px }
+.exercise-sound-controls small { position:absolute; top:100%; right:0; width:max-content; background:white; border-radius:8px; padding:6px; color:var(--muted) }
+.voice-preview { color:var(--brand-dark); background:transparent; border:0; font-size:14px; font-weight:600; padding:8px; min-height:40px; cursor:pointer }
+.exercise-sound { flex:none; max-width:128px; text-overflow:ellipsis; color:var(--brand-dark); background:#ede8f7; font:inherit; font-size:14px; font-weight:600; padding:8px 10px; min-height:40px; border:0; border-radius:20px; cursor:pointer }
+.exercise-sound:has(option[value="off"]:checked) { background:#efeef2; color:#645e70 }
+.exercise-page .ex-card .timer-bar { gap:10px; font-size:15px; color:#392e50; padding:14px 18px 18px }
+.timer-top,.timer-numbers { display:flex; align-items:center; justify-content:space-between; gap:6px 10px; flex-wrap:wrap }
+.timer-top,.timer-numbers span { color:#625975; font-size:13px; font-weight:600 }
+.timer-top .exercise-sound { background:white; font-size:13px; min-height:36px }
+.timer-numbers { align-items:baseline; font-variant-numeric:tabular-nums }
+.timer-numbers strong { color:var(--brand-dark); font-size:clamp(36px,6vw,48px); line-height:1; letter-spacing:-.03em }
+.timer-bar p { line-height:1.6; font-weight:500 }
+.timer-bar small { color:#695774; font-weight:500 }
+.exercise-page .ex-card:has(.timer-bar) > .row.gap { grid-column:1/-1; justify-content:flex-start }
+@media(max-width:860px) {
+  .exercise-sound-controls { top:36px }
+  .exercise-page .ex-card .timer-bar { padding:12px }
+}
+@media(max-width:355px) {
+  .exercise-heading h1 { padding-right:0 }
+  .exercise-sound-controls { position:static; justify-content:flex-end; flex-wrap:wrap }
+  .exercise-sound-controls small { position:static; order:1 }
+}
 .exercise-page .ex-card .ex-desc { margin-top:10px; color:var(--muted) }
 .exercise-page .ex-card .summary-box button { margin:10px 8px 0 0 }
 .exercise-page .ex-card .ex-ico, .home-page .ex-ico { width:54px; height:54px; flex:none; font-size:25px }
